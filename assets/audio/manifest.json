@@ -1,0 +1,55 @@
+{
+  "audioReady": true,
+  "clonedReady": false,
+  "reference": "assets/audio/reference-voice.ogg",
+  "tracks": {
+    "01-spawn-intro": {
+      "label": "Intro · Raushan's Voice",
+      "file": "assets/audio/01-spawn-intro.wav",
+      "fallback": "assets/audio/reference-voice.ogg",
+      "sourceType": "founder",
+      "subtitle": "Spawn Zone · Playing Raushan Dubey's real founder voice intro.",
+      "chapterId": "spawn"
+    },
+    "02-world1-2024": {
+      "label": "World 1 · 2024 Roots",
+      "file": "assets/audio/02-world1-2024.wav",
+      "fallback": null,
+      "sourceType": "ai-narrator",
+      "subtitle": "Chapter 01 (2024) · IBM Cloud Healthcare Scheduler, Flutter Sockets, Smart AI Calc & Dubey GPT.",
+      "chapterId": "world-1"
+    },
+    "03-world2-internships": {
+      "label": "World 2 · 2025 Guild Trials",
+      "file": "assets/audio/03-world2-internships.wav",
+      "fallback": null,
+      "sourceType": "ai-narrator",
+      "subtitle": "Chapter 02 (2025) · Bluestock A/B tests, Ceeras +25% speed, Trapigo -30% latency via Redis.",
+      "chapterId": "world-2"
+    },
+    "04-world2-systems": {
+      "label": "Systems · 5 Live Builds",
+      "file": "assets/audio/04-world2-systems.wav",
+      "fallback": null,
+      "sourceType": "ai-narrator",
+      "subtitle": "Systems Armory · Student Internship Hub AI, AdFit AI Next.js 15, Pulse <100ms & Bhaktinama.",
+      "chapterId": "systems-subzone"
+    },
+    "05-world3-znow": {
+      "label": "Boss 1 · Znow Coffee",
+      "file": "assets/audio/05-world3-znow.wav",
+      "fallback": null,
+      "sourceType": "ai-narrator",
+      "subtitle": "Boss Stage 01 · Znow 4-app monorepo delivering fresh coffee in <10 mins across Koramangala.",
+      "chapterId": "znow"
+    },
+    "06-world3-localkart-gate": {
+      "label": "Boss 2 · LocalKart & Gate",
+      "file": "assets/audio/06-world3-localkart-gate.wav",
+      "fallback": null,
+      "sourceType": "ai-narrator",
+      "subtitle": "Boss Stage 02 · LocalKart 15M+ kirana grid (<150ms sync, zero commission) & Co-Op Portal.",
+      "chapterId": "localkart"
+    }
+  }
+}
