@@ -7,6 +7,7 @@ import { Water } from "three/examples/jsm/objects/Water.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { VoiceTrackKey, WorldId } from "@/data/portfolioData";
 import { buildExpandedBengaluruCity } from "@/engine/cityGenerator";
@@ -357,35 +358,37 @@ export function SpatialLiquidScene({
 
     const camera = new THREE.PerspectiveCamera(58, window.innerWidth / Math.max(window.innerHeight, 1), 0.5, 1600);
 
-    // 1. Cinema Post-Processing: RenderPass -> Optical UnrealBloomPass -> ACES OutputPass
+    // 1. Cinema Post-Processing: RenderPass -> Tight Optical UnrealBloom -> Linear SMAA -> ACES OutputPass
     const composer = new EffectComposer(renderer);
     composer.setPixelRatio(dpr);
     composer.setSize(window.innerWidth, window.innerHeight);
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.42, // Subtle real-world optical bloom strength
-      0.55, // Radius
-      0.82 // Threshold: only genuine bright headlights, lamps, beacons & plasma glow
+      0.24, // Subtle filmic specular highlight bloom (zero washout)
+      0.36,
+      0.90
     );
+    const smaaPass = new SMAAPass();
     const outputPass = new OutputPass();
     composer.addPass(renderPass);
     composer.addPass(bloomPass);
+    composer.addPass(smaaPass);
     composer.addPass(outputPass);
 
-    // 2. Atmospheric Sky + Reflective Bayfront Water + Shadowing Twilight Sun
+    // 2. Atmospheric Sky + Reflective Bayfront Water + Off-Axis Shadowing Twilight Light
     const sky = new Sky();
     sky.scale.setScalar(5500);
     scene.add(sky);
 
     const skyUniforms = sky.material.uniforms;
-    skyUniforms["turbidity"].value = 8.5;
-    skyUniforms["rayleigh"].value = 3.2;
-    skyUniforms["mieCoefficient"].value = 0.005;
-    skyUniforms["mieDirectionalG"].value = 0.85;
-    if (skyUniforms["cloudCoverage"]) skyUniforms["cloudCoverage"].value = 0.44;
-    if (skyUniforms["cloudDensity"]) skyUniforms["cloudDensity"].value = 0.48;
-    if (skyUniforms["cloudElevation"]) skyUniforms["cloudElevation"].value = 0.62;
+    skyUniforms["turbidity"].value = 5.0;
+    skyUniforms["rayleigh"].value = 2.4;
+    skyUniforms["mieCoefficient"].value = 0.004;
+    skyUniforms["mieDirectionalG"].value = 0.78;
+    if (skyUniforms["cloudCoverage"]) skyUniforms["cloudCoverage"].value = 0.48;
+    if (skyUniforms["cloudDensity"]) skyUniforms["cloudDensity"].value = 0.52;
+    if (skyUniforms["cloudElevation"]) skyUniforms["cloudElevation"].value = 0.65;
 
     const waterNormals = createWaterNormalTexture();
     const waterGeo = new THREE.PlaneGeometry(60, 820);
@@ -394,30 +397,34 @@ export function SpatialLiquidScene({
       textureHeight: 512,
       waterNormals,
       sunDirection: new THREE.Vector3(),
-      sunColor: 0xfdba74,
-      waterColor: 0x051326,
-      distortionScale: 1.85,
+      sunColor: 0x93c5fd,
+      waterColor: 0x040d1a,
+      distortionScale: 1.7,
       fog: true,
     });
     water.rotation.x = -Math.PI / 2;
     water.position.set(0, 0, -155);
     scene.add(water);
 
-    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 1.15);
-    const sunLight = new THREE.DirectionalLight(0xfef3c7, 2.3);
+    const hemiLight = new THREE.HemisphereLight(0x94b8e8, 0x0b101b, 1.05);
+    const sunLight = new THREE.DirectionalLight(0xfde68a, 2.2);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(1024, 1024);
+    sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 10;
     sunLight.shadow.camera.far = 380;
     sunLight.shadow.camera.left = -95;
     sunLight.shadow.camera.right = 95;
     sunLight.shadow.camera.top = 95;
     sunLight.shadow.camera.bottom = -95;
-    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.bias = -0.0004;
 
-    const cityRimLight = new THREE.DirectionalLight(0x38bdf8, 1.35);
-    cityRimLight.position.set(-40, 60, -150);
-    scene.add(hemiLight, sunLight, sunLight.target, cityRimLight);
+    const cityRimLight = new THREE.DirectionalLight(0x60a5fa, 1.3);
+    cityRimLight.position.set(-60, 50, -120);
+
+    // Localized Cinema Character Key & Arena Rim Lights (ensures Spider-Man & Venom never crush into dark silhouettes!)
+    const heroKeyLight = new THREE.PointLight(0xe0f2fe, 55, 65, 1.4);
+    const arenaBounceLight = new THREE.PointLight(0xfdba74, 48, 85, 1.4);
+    scene.add(hemiLight, sunLight, sunLight.target, cityRimLight, heroKeyLight, arenaBounceLight);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     let envRT: THREE.WebGLRenderTarget | null = null;
@@ -425,35 +432,36 @@ export function SpatialLiquidScene({
     let lastAppliedTheme: "light" | "dark" | null = null;
 
     const applyLightingPreset = (currentTheme: "light" | "dark") => {
-      const elev = currentTheme === "light" ? 8.5 : 1.15;
+      // Off-axis lateral sunset/twilight angle prevents blinding horizon solar glare down the road!
+      const elev = currentTheme === "light" ? 19.0 : 5.5;
       const phi = THREE.MathUtils.degToRad(90 - elev);
-      const theta = THREE.MathUtils.degToRad(188);
+      const theta = THREE.MathUtils.degToRad(118);
       sunVec.setFromSphericalCoords(1, phi, theta);
       skyUniforms["sunPosition"].value.copy(sunVec);
       water.material.uniforms["sunDirection"].value.copy(sunVec).normalize();
 
       if (currentTheme === "light") {
-        renderer.toneMappingExposure = 0.85;
-        skyUniforms["rayleigh"].value = 1.9;
-        skyUniforms["turbidity"].value = 4.6;
+        renderer.toneMappingExposure = 0.88;
+        skyUniforms["rayleigh"].value = 1.6;
+        skyUniforms["turbidity"].value = 4.2;
         fog.color.setHex(0x9fb8d6);
-        fog.density = 0.0024;
+        fog.density = 0.0021;
         water.material.uniforms["waterColor"].value.setHex(0x0c4a6e);
         water.material.uniforms["sunColor"].value.setHex(0xffffff);
         hemiLight.intensity = 1.5;
         sunLight.intensity = 2.6;
-        bloomPass.strength = 0.25;
+        bloomPass.strength = 0.16;
       } else {
-        renderer.toneMappingExposure = 0.72;
-        skyUniforms["rayleigh"].value = 3.5;
-        skyUniforms["turbidity"].value = 10.0;
-        fog.color.setHex(0x070c1a);
-        fog.density = 0.0028;
-        water.material.uniforms["waterColor"].value.setHex(0x051324);
-        water.material.uniforms["sunColor"].value.setHex(0xf97316);
-        hemiLight.intensity = 1.05;
-        sunLight.intensity = 2.0;
-        bloomPass.strength = 0.42;
+        renderer.toneMappingExposure = 0.86;
+        skyUniforms["rayleigh"].value = 2.6;
+        skyUniforms["turbidity"].value = 6.2;
+        fog.color.setHex(0x060b16);
+        fog.density = 0.0024;
+        water.material.uniforms["waterColor"].value.setHex(0x040d1b);
+        water.material.uniforms["sunColor"].value.setHex(0x93c5fd);
+        hemiLight.intensity = 1.1;
+        sunLight.intensity = 2.1;
+        bloomPass.strength = 0.24;
       }
 
       if (skyUniforms["showSunDisc"]) skyUniforms["showSunDisc"].value = 0.0;
@@ -461,7 +469,8 @@ export function SpatialLiquidScene({
       envRT = pmrem.fromScene(sky as unknown as THREE.Scene, 0.04);
       scene.environment = envRT.texture;
       oldRT?.dispose();
-      if (skyUniforms["showSunDisc"]) skyUniforms["showSunDisc"].value = 1.0;
+      // Keep showSunDisc off in dark dusk so no white disc blows out center skyline!
+      if (skyUniforms["showSunDisc"]) skyUniforms["showSunDisc"].value = currentTheme === "light" ? 0.6 : 0.0;
       lastAppliedTheme = currentTheme;
     };
     applyLightingPreset(stateRef.current.theme);
@@ -1179,9 +1188,11 @@ export function SpatialLiquidScene({
         );
       }
 
-      // Track Directional Shadow Frustum around active Camera Region
+      // Track Directional Shadow Frustum & Localized Cinema Hero/Arena Bounce Lights
       sunLight.target.position.set(camera.position.x, 0, camera.position.z - 60);
       sunLight.position.copy(sunLight.target.position).addScaledVector(sunVec, 150);
+      heroKeyLight.position.set(s.swingState.pos.x - 4, s.swingState.pos.y + 6, s.swingState.pos.z + 6);
+      arenaBounceLight.position.set(camera.position.x + 6, Math.max(8, camera.position.y - 2), camera.position.z - 28);
 
       if (beamTimer > 0) {
         beamTimer = Math.max(0, beamTimer - rawDt);
@@ -1319,6 +1330,7 @@ export function SpatialLiquidScene({
       pGeo.dispose();
       pMat.dispose();
       bloomPass.dispose();
+      smaaPass.dispose();
       composer.dispose();
       renderer.dispose();
     };

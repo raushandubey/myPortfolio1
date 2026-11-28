@@ -1,5 +1,10 @@
 import * as THREE from "three";
-import { createRealisticSkyscraperPBR, createWetAsphaltPBR } from "./pbrMaterials";
+import {
+  createSkyscraperFacadePBR,
+  createStorefrontStripTex,
+  createWetAsphaltPBR,
+  type TowerStyle,
+} from "./pbrMaterials";
 import type { BuildingBox, WebAnchor } from "./swingPhysics";
 
 export interface MovingVehicle {
@@ -32,20 +37,20 @@ function createBillboardTexture(title: string, subtitle: string, accent: string)
   c.height = 192;
   const ctx = c.getContext("2d")!;
 
-  ctx.fillStyle = "#030712";
+  ctx.fillStyle = "#04070e";
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 4;
   ctx.strokeRect(8, 8, c.width - 16, c.height - 16);
 
   ctx.fillStyle = accent;
-  ctx.font = "900 54px sans-serif";
+  ctx.font = "900 48px sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(title, c.width / 2, 92);
 
   ctx.fillStyle = "#e2e8f0";
-  ctx.font = "700 24px monospace";
-  ctx.fillText(subtitle, c.width / 2, 142);
+  ctx.font = "700 22px monospace";
+  ctx.fillText(subtitle, c.width / 2, 140);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -63,35 +68,45 @@ const BILLBOARD_SPECS: NeonBillboardSpec[] = [
   { title: "SYMBIOTE LABS", subtitle: "OSCORP · COLD-LAG BIO SECTOR", accent: "#f43f5e", pos: [-26, 44, -272], rotY: 0.44 },
 ];
 
+const CAR_PALETTE = [
+  0x94a3b8, // Metallic Silver
+  0x0f172a, // Obsidian Black
+  0x1e3a8a, // Midnight Sapphire
+  0x7f1d1d, // Deep Burgundy
+  0x334155, // Gunmetal
+  0xd97706, // Bengaluru Cab Amber
+  0xe2e8f0, // Pearl White
+];
+
 /**
- * Generates a photorealistic multi-avenue Bengaluru metropolis with PBR rain-puddle asphalt,
- * cable-stayed steel suspension bridges, curved streetlamps, glass curtain-wall skyscrapers,
- * dual-body cars with headlights/taillights, metro train, and rain.
+ * Builds a photorealistic open-world Bengaluru metropolis featuring 3 distinct Sobel-normal-mapped
+ * skyscraper facade styles, lit avenue retail storefronts, rain-puddled asphalt roads,
+ * cable-stayed concrete-pier bridges, intersection traffic signals, multi-color fleet cars with beam pools, and rain.
  */
 export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets {
   const disposables: { dispose: () => void }[] = [];
   const anchors: WebAnchor[] = [];
   const buildings: BuildingBox[] = [];
 
-  // 1. Rain-Slicked PBR Asphalt Roads & Sidewalk Curbs
+  // 1. Photorealistic Wet Asphalt with Rain Puddles & Normal Map
   const roadPBR = createWetAsphaltPBR();
   disposables.push(roadPBR);
 
   const roadMat = new THREE.MeshPhysicalMaterial({
     map: roadPBR.map,
     roughnessMap: roadPBR.roughnessMap,
-    bumpMap: roadPBR.bumpMap,
-    bumpScale: 0.08,
-    roughness: 0.85,
-    metalness: 0.15,
-    clearcoat: 0.35,
+    normalMap: roadPBR.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.9,
+    metalness: 0.14,
+    clearcoat: 0.32,
     clearcoatRoughness: 0.12,
-    envMapIntensity: 1.5,
+    envMapIntensity: 1.75,
   });
   const sidewalkMat = new THREE.MeshStandardMaterial({
-    color: 0x0e131d,
-    roughness: 0.55,
-    metalness: 0.25,
+    color: 0x0d121c,
+    roughness: 0.65,
+    metalness: 0.2,
   });
 
   const sideDeckGeo = new THREE.BoxGeometry(235, 0.8, 620);
@@ -121,26 +136,34 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
   });
   disposables.push(roadMat, sidewalkMat, sideDeckGeo, roadGeo, crossGeo);
 
-  // 2. Real Steel Cable-Stayed Suspension Bridges (Twin A-Frame Pylons + Diagonal Stay Cables!)
+  // 2. Cable-Stayed Steel & Concrete Pier Suspension Bridges
   const bridgeSteelMat = new THREE.MeshPhysicalMaterial({
-    color: 0x1e293b,
+    color: 0x1a2232,
     metalness: 0.85,
-    roughness: 0.32,
-    clearcoat: 0.6,
+    roughness: 0.35,
+    clearcoat: 0.45,
   });
   const cableSteelMat = new THREE.MeshStandardMaterial({
     color: 0x94a3b8,
-    emissive: 0x0ea5e9,
-    emissiveIntensity: 0.35,
-    metalness: 0.9,
+    metalness: 0.92,
     roughness: 0.2,
   });
   const bridgeDeckGeo = new THREE.BoxGeometry(46, 1.5, 14.5);
   const barrierGeo = new THREE.BoxGeometry(46, 1.1, 0.6);
   const pylonGeo = new THREE.BoxGeometry(1.8, 36, 1.8);
+  const pierGeo = new THREE.BoxGeometry(2.8, 12, 5.2);
   const crossBeamGeo = new THREE.BoxGeometry(1.6, 1.6, 14);
-  const stayCableGeo = new THREE.CylinderGeometry(0.08, 0.08, 1, 6);
-  disposables.push(bridgeSteelMat, cableSteelMat, bridgeDeckGeo, barrierGeo, pylonGeo, crossBeamGeo, stayCableGeo);
+  const stayCableGeo = new THREE.CylinderGeometry(0.075, 0.075, 1, 6);
+  disposables.push(
+    bridgeSteelMat,
+    cableSteelMat,
+    bridgeDeckGeo,
+    barrierGeo,
+    pylonGeo,
+    pierGeo,
+    crossBeamGeo,
+    stayCableGeo
+  );
 
   const _up = new THREE.Vector3(0, 1, 0);
   const _cStart = new THREE.Vector3();
@@ -159,13 +182,17 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
     scene.add(deck, barF, barB);
 
     [-11.5, 11.5].forEach((px) => {
+      // Submerged concrete pier columns
+      const pier = new THREE.Mesh(pierGeo, bridgeSteelMat);
+      pier.position.set(px, 2, bz);
+      scene.add(pier);
+
       [-6.8, 6.8].forEach((pzOffset) => {
         const pylon = new THREE.Mesh(pylonGeo, bridgeSteelMat);
         pylon.position.set(px, 18, bz + pzOffset);
         pylon.castShadow = true;
         scene.add(pylon);
 
-        // Diagonal stay cables anchored from top of pylon (y=34) down to bridge deck
         [-9, -5.5, 5.5, 9].forEach((spanOffset) => {
           _cStart.set(px, 34, bz + pzOffset);
           _cEnd.set(px + spanOffset, 7.1, bz + pzOffset);
@@ -186,7 +213,7 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
     });
   });
 
-  // 3. Elevated Concrete Metro Viaduct + Smooth Nose Sky-Train
+  // 3. Elevated Metro Viaduct + Sky-Train
   const viaductGeo = new THREE.BoxGeometry(4.8, 1.8, 600);
   const viaduct = new THREE.Mesh(viaductGeo, bridgeSteelMat);
   viaduct.position.set(-46, 15.2, -155);
@@ -209,37 +236,52 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
   scene.add(metroGroup);
   disposables.push(trainCarGeo, trainMat, trainWinGeo, trainWinMat);
 
-  // 4. Photorealistic PBR Curtain-Wall Skyscrapers (360+ Setback Glass Towers)
-  const towerPBR = createRealisticSkyscraperPBR();
-  disposables.push(towerPBR);
-
-  const towerMat = new THREE.MeshPhysicalMaterial({
-    color: 0xcbd5e1,
-    map: towerPBR.map,
-    roughnessMap: towerPBR.roughnessMap,
-    bumpMap: towerPBR.bumpMap,
-    bumpScale: 0.08,
-    emissiveMap: towerPBR.emissiveMap,
-    emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.78,
-    roughness: 0.42,
-    metalness: 0.72,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 2.1,
+  // 4. Three Architectural Skyscraper Material Styles (Cobalt Curtain-Wall, Bronze Corporate, Obsidian Granite)
+  const styles: TowerStyle[] = ["cobalt-glass", "bronze-steel", "obsidian-granite"];
+  const styleSets = styles.map((st) => {
+    const pbr = createSkyscraperFacadePBR(st);
+    disposables.push(pbr);
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: st === "bronze-steel" ? 0xe7dfd5 : 0xcbd5e1,
+      map: pbr.map,
+      roughnessMap: pbr.roughnessMap,
+      normalMap: pbr.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      emissiveMap: pbr.emissiveMap,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.72,
+      roughness: 0.55,
+      metalness: st === "obsidian-granite" ? 0.55 : 0.75,
+      clearcoat: st === "obsidian-granite" ? 0.65 : 1.0,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 2.25,
+    });
+    disposables.push(mat);
+    return mat;
   });
 
-  const podiumMat = new THREE.MeshStandardMaterial({ color: 0x1e2533, roughness: 0.55, metalness: 0.4 });
+  const storefrontTex = createStorefrontStripTex();
+  const storefrontMat = new THREE.MeshStandardMaterial({
+    map: storefrontTex.map,
+    emissiveMap: storefrontTex.emissiveMap,
+    emissive: new THREE.Color(0xfff1db),
+    emissiveIntensity: 0.85,
+    roughness: 0.35,
+    metalness: 0.3,
+  });
+  disposables.push(storefrontTex.map, storefrontTex.emissiveMap, storefrontMat);
+
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
   const spireGeo = new THREE.CylinderGeometry(0.1, 0.25, 1, 6);
   const spireMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9, roughness: 0.2 });
-  const hvacMat = new THREE.MeshStandardMaterial({ color: 0x2c3442, roughness: 0.7 });
+  const hvacMat = new THREE.MeshStandardMaterial({ color: 0x262d3a, roughness: 0.72 });
   const helipadGeo = new THREE.CylinderGeometry(3.4, 3.4, 0.3, 20);
-  const helipadMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-  const beaconGeo = new THREE.SphereGeometry(0.36, 8, 8);
-  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
-  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const helipadMat = new THREE.MeshBasicMaterial({ color: 0xd97706 });
+  const beaconGeo = new THREE.SphereGeometry(0.32, 8, 8);
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  disposables.push(boxGeo, spireGeo, spireMat, hvacMat, helipadGeo, helipadMat, beaconGeo, beaconMat);
 
-  const towerPlacements: {
+  interface TowerPlacement {
     x: number;
     z: number;
     w: number;
@@ -248,7 +290,11 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
     crownH: number;
     spireH: number;
     hasPad: boolean;
-  }[] = [];
+    styleIdx: number;
+  }
+
+  const buckets: TowerPlacement[][] = [[], [], []];
+  const allTowers: TowerPlacement[] = [];
 
   const xBlocks = [-172, -150, -108, -88, -50, -32, 32, 50, 88, 108, 150, 172];
   for (let zi = 0; zi < 36; zi++) {
@@ -266,8 +312,11 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
       const crownH = h * 0.22;
       const spireH = 4 + Math.random() * 8;
       const hasPad = xi % 4 === 0 && zi % 3 === 0;
+      const styleIdx = (xi + zi) % 3;
 
-      towerPlacements.push({ x: xPos, z: zPos, w, d, h, crownH, spireH, hasPad });
+      const tp = { x: xPos, z: zPos, w, d, h, crownH, spireH, hasPad, styleIdx };
+      buckets[styleIdx].push(tp);
+      allTowers.push(tp);
       buildings.push({
         minX: xPos - w * 0.5,
         maxX: xPos + w * 0.5,
@@ -286,37 +335,46 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
     }
   }
 
-  const count = towerPlacements.length;
-  const podiums = new THREE.InstancedMesh(boxGeo, podiumMat, count);
-  const towerBases = new THREE.InstancedMesh(boxGeo, towerMat, count);
-  const towerCrowns = new THREE.InstancedMesh(boxGeo, towerMat, count);
-  const hvacs = new THREE.InstancedMesh(boxGeo, hvacMat, count);
-  const spires = new THREE.InstancedMesh(spireGeo, spireMat, count);
-  const beacons = new THREE.InstancedMesh(beaconGeo, beaconMat, count);
-  const helipads = new THREE.InstancedMesh(helipadGeo, helipadMat, Math.max(1, Math.ceil(count / 6)));
-  towerBases.castShadow = true;
-  towerBases.receiveShadow = true;
-  towerCrowns.castShadow = true;
-
   const dummy = new THREE.Object3D();
+  buckets.forEach((list, sIdx) => {
+    if (!list.length) return;
+    const bases = new THREE.InstancedMesh(boxGeo, styleSets[sIdx], list.length);
+    const crowns = new THREE.InstancedMesh(boxGeo, styleSets[sIdx], list.length);
+    bases.castShadow = true;
+    bases.receiveShadow = true;
+    crowns.castShadow = true;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      dummy.position.set(t.x, t.h / 2, t.z);
+      dummy.scale.set(t.w, t.h, t.d);
+      dummy.updateMatrix();
+      bases.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(t.x, t.h + t.crownH / 2 - 0.4, t.z);
+      dummy.scale.set(t.w * 0.66, t.crownH, t.d * 0.66);
+      dummy.updateMatrix();
+      crowns.setMatrixAt(i, dummy.matrix);
+    }
+    bases.instanceMatrix.needsUpdate = true;
+    crowns.instanceMatrix.needsUpdate = true;
+    scene.add(bases, crowns);
+  });
+
+  // Lit Street-Level Storefront Podiums, Mechanical HVACs, Spires & Beacons
+  const totalCount = allTowers.length;
+  const podiums = new THREE.InstancedMesh(boxGeo, storefrontMat, totalCount);
+  const hvacs = new THREE.InstancedMesh(boxGeo, hvacMat, totalCount);
+  const spires = new THREE.InstancedMesh(spireGeo, spireMat, totalCount);
+  const beacons = new THREE.InstancedMesh(beaconGeo, beaconMat, totalCount);
+  const helipads = new THREE.InstancedMesh(helipadGeo, helipadMat, Math.max(1, Math.ceil(totalCount / 6)));
+
   let padIdx = 0;
-  for (let i = 0; i < count; i++) {
-    const t = towerPlacements[i];
-    // Architectural street-level granite podium base
+  for (let i = 0; i < totalCount; i++) {
+    const t = allTowers[i];
     dummy.position.set(t.x, 3.0, t.z);
-    dummy.scale.set(t.w * 1.06, 6.0, t.d * 1.06);
+    dummy.scale.set(t.w * 1.05, 5.8, t.d * 1.05);
     dummy.updateMatrix();
     podiums.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(t.x, t.h / 2, t.z);
-    dummy.scale.set(t.w, t.h, t.d);
-    dummy.updateMatrix();
-    towerBases.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(t.x, t.h + t.crownH / 2 - 0.4, t.z);
-    dummy.scale.set(t.w * 0.66, t.crownH, t.d * 0.66);
-    dummy.updateMatrix();
-    towerCrowns.setMatrixAt(i, dummy.matrix);
 
     dummy.position.set(t.x + t.w * 0.14, t.h + t.crownH + 0.7, t.z - t.d * 0.1);
     dummy.scale.set(2.4, 1.4, 2.4);
@@ -342,52 +400,17 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
   }
   helipads.count = padIdx;
   podiums.instanceMatrix.needsUpdate = true;
-  towerBases.instanceMatrix.needsUpdate = true;
-  towerCrowns.instanceMatrix.needsUpdate = true;
   hvacs.instanceMatrix.needsUpdate = true;
   spires.instanceMatrix.needsUpdate = true;
   beacons.instanceMatrix.needsUpdate = true;
   helipads.instanceMatrix.needsUpdate = true;
-  scene.add(podiums, towerBases, towerCrowns, hvacs, spires, beacons, helipads);
-  disposables.push(towerMat, podiumMat, boxGeo, spireGeo, spireMat, hvacMat, helipadGeo, helipadMat, beaconGeo, beaconMat);
+  scene.add(podiums, hvacs, spires, beacons, helipads);
 
-  // 5. Realistic Steel Streetlight Poles + Glowing Sodium Bulbs + Trees
-  const treeCount = 72;
-  const trunkGeo = new THREE.CylinderGeometry(0.2, 0.34, 3.2, 6);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2c1e, roughness: 0.9 });
-  const leafGeo = new THREE.DodecahedronGeometry(1.7, 1);
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x064030, roughness: 0.78 });
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-  const leaves = new THREE.InstancedMesh(leafGeo, leafMat, treeCount);
-  let ti = 0;
-  for (let i = 0; i < 36 && ti < treeCount; i++) {
-    const z = 82 - i * 11.5;
-    if (AVENUES_Z.some((az) => Math.abs(z - az) < 8.5)) continue;
-    for (const side of [-1, 1]) {
-      if (ti >= treeCount) break;
-      const x = side * 23.4;
-      dummy.position.set(x, 2.2, z);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(ti, dummy.matrix);
-      dummy.position.set(x, 4.4, z);
-      dummy.updateMatrix();
-      leaves.setMatrixAt(ti, dummy.matrix);
-      ti++;
-    }
-  }
-  trunks.count = ti;
-  leaves.count = ti;
-  trunks.instanceMatrix.needsUpdate = true;
-  leaves.instanceMatrix.needsUpdate = true;
-  scene.add(trunks, leaves);
-  disposables.push(trunkGeo, trunkMat, leafGeo, leafMat);
-
-  // Physical Streetlight Poles & Warm Overhang Lamps
+  // 5. Realistic Steel Streetlight Poles + Traffic Signal Gantries (No Low-Poly Trees!)
   const lampCount = 120;
-  const poleGeo = new THREE.CylinderGeometry(0.1, 0.14, 5.2, 6);
+  const poleGeo = new THREE.CylinderGeometry(0.1, 0.14, 5.6, 6);
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.85, roughness: 0.3 });
-  const bulbGeo = new THREE.BoxGeometry(0.85, 0.16, 0.38);
+  const bulbGeo = new THREE.BoxGeometry(0.85, 0.14, 0.35);
   const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffedd5 });
   const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampCount);
   const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, lampCount);
@@ -401,7 +424,7 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
     dummy.updateMatrix();
     poles.setMatrixAt(li, dummy.matrix);
 
-    dummy.position.set(poleX + side * 0.7, 6.4, z);
+    dummy.position.set(poleX + side * 0.7, 6.6, z);
     dummy.updateMatrix();
     bulbs.setMatrixAt(li, dummy.matrix);
     li++;
@@ -412,7 +435,7 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
       dummy.position.set(x, 3.2, az + 5.8);
       dummy.updateMatrix();
       poles.setMatrixAt(li, dummy.matrix);
-      dummy.position.set(x, 5.8, az + 5.1);
+      dummy.position.set(x, 6.0, az + 5.1);
       dummy.updateMatrix();
       bulbs.setMatrixAt(li, dummy.matrix);
       li++;
@@ -424,6 +447,23 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
   bulbs.instanceMatrix.needsUpdate = true;
   scene.add(poles, bulbs);
   disposables.push(poleGeo, poleMat, bulbGeo, bulbMat);
+
+  // Intersection Overhead Traffic Signal Bars
+  const gantryGeo = new THREE.BoxGeometry(13.5, 0.3, 0.3);
+  const gantryMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.35 });
+  const sigGreenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+  const sigRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const sigLightGeo = new THREE.SphereGeometry(0.22, 8, 8);
+  AVENUES_Z.forEach((az, idx) => {
+    [-16.5, 16.5].forEach((rx) => {
+      const g = new THREE.Mesh(gantryGeo, gantryMat);
+      g.position.set(rx, 6.8, az + 6);
+      const s = new THREE.Mesh(sigLightGeo, idx % 2 === 0 ? sigGreenMat : sigRedMat);
+      s.position.set(rx + (rx > 0 ? 1.5 : -1.5), 6.5, az + 6);
+      scene.add(g, s);
+    });
+  });
+  disposables.push(gantryGeo, gantryMat, sigGreenMat, sigRedMat, sigLightGeo);
 
   // 6. Corporate Neon Skyscraper Billboards
   const billGeo = new THREE.PlaneGeometry(16, 6);
@@ -438,26 +478,44 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
     disposables.push(tex, mat);
   });
 
-  // 7. Realistic Dual-Tier Sedan Vehicles (Chassis + Window Cab + Glowing Headlights & Taillights)
+  // 7. Multi-Color Fleet Cars with Window Cabs, Headlights, Taillights & Ground Beam Cones!
   const carCount = 150;
-  const carBodyGeo = new THREE.BoxGeometry(1.25, 0.44, 3.0);
-  const carCabGeo = new THREE.BoxGeometry(1.05, 0.36, 1.5);
+  const carBodyGeo = new THREE.BoxGeometry(1.3, 0.45, 3.1);
+  const carCabGeo = new THREE.BoxGeometry(1.08, 0.36, 1.55);
   const carBodyMat = new THREE.MeshPhysicalMaterial({
-    color: 0x1e293b,
-    metalness: 0.82,
-    roughness: 0.18,
+    color: 0xffffff,
+    metalness: 0.84,
+    roughness: 0.16,
     clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
   });
-  const carCabMat = new THREE.MeshPhysicalMaterial({ color: 0x090d16, roughness: 0.08, metalness: 0.9 });
+  const carCabMat = new THREE.MeshPhysicalMaterial({ color: 0x05080f, roughness: 0.05, metalness: 0.92 });
   const lightBulbGeo = new THREE.BoxGeometry(0.95, 0.16, 0.16);
   const headMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
   const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const beamGroundGeo = new THREE.PlaneGeometry(1.5, 4.2);
+  beamGroundGeo.rotateX(-Math.PI / 2);
+  const beamGroundMat = new THREE.MeshBasicMaterial({
+    color: 0xfef3c7,
+    transparent: true,
+    opacity: 0.12,
+    depthWrite: false,
+  });
+
   const cars = new THREE.InstancedMesh(carBodyGeo, carBodyMat, carCount);
   const cabs = new THREE.InstancedMesh(carCabGeo, carCabMat, carCount);
   const headlights = new THREE.InstancedMesh(lightBulbGeo, headMat, carCount);
   const taillights = new THREE.InstancedMesh(lightBulbGeo, tailMat, carCount);
-  const vehicles: MovingVehicle[] = [];
+  const beamPools = new THREE.InstancedMesh(beamGroundGeo, beamGroundMat, carCount);
 
+  const col = new THREE.Color();
+  for (let i = 0; i < carCount; i++) {
+    col.setHex(CAR_PALETTE[i % CAR_PALETTE.length]);
+    cars.setColorAt(i, col);
+  }
+  if (cars.instanceColor) cars.instanceColor.needsUpdate = true;
+
+  const vehicles: MovingVehicle[] = [];
   for (let i = 0; i < carCount; i++) {
     if (i < 88) {
       const laneIdx = i % 4;
@@ -484,8 +542,18 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
       });
     }
   }
-  scene.add(cars, cabs, headlights, taillights);
-  disposables.push(carBodyGeo, carCabGeo, carBodyMat, carCabMat, lightBulbGeo, headMat, tailMat);
+  scene.add(cars, cabs, headlights, taillights, beamPools);
+  disposables.push(
+    carBodyGeo,
+    carCabGeo,
+    carBodyMat,
+    carCabMat,
+    lightBulbGeo,
+    headMat,
+    tailMat,
+    beamGroundGeo,
+    beamGroundMat
+  );
 
   // 8. Aerial Police Helicopter Searchlights
   const chopperCount = 6;
@@ -496,7 +564,7 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
   const beamConeMat = new THREE.MeshBasicMaterial({
     color: 0xe0f2fe,
     transparent: true,
-    opacity: 0.06,
+    opacity: 0.04,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -504,7 +572,7 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
   scene.add(choppers, searchBeams);
   disposables.push(chopperGeo, chopperMat, beamConeGeo, beamConeMat);
 
-  // 9. Atmospheric Night Rain Streaks (Zero-GC Points)
+  // 9. Atmospheric Rain Streaks
   const rainCount = 650;
   const rainArr = new Float32Array(rainCount * 3);
   for (let i = 0; i < rainCount; i++) {
@@ -514,7 +582,7 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
   }
   const rainGeo = new THREE.BufferGeometry();
   rainGeo.setAttribute("position", new THREE.BufferAttribute(rainArr, 3));
-  const rainMat = new THREE.PointsMaterial({ color: 0xcbd5e1, size: 0.22, transparent: true, opacity: 0.35 });
+  const rainMat = new THREE.PointsMaterial({ color: 0xcbd5e1, size: 0.2, transparent: true, opacity: 0.32 });
   const rainPoints = new THREE.Points(rainGeo, rainMat);
   rainPoints.frustumCulled = false;
   scene.add(rainPoints);
@@ -527,7 +595,7 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
     if (trainZ < -360) trainZ = 95;
     metroGroup.position.z = trainZ;
 
-    beaconMat.color.setHex(Math.sin(elapsed * 4.5) > 0 ? 0xf43f5e : 0x52121a);
+    beaconMat.color.setHex(Math.sin(elapsed * 4.5) > 0 ? 0xf43f5e : 0x450a0a);
 
     for (let i = 0; i < vehicles.length; i++) {
       const v = vehicles[i];
@@ -546,13 +614,17 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
         dummy.updateMatrix();
         cabs.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(v.laneCoord, v.y - 0.04, v.pos + v.dir * 1.52);
+        dummy.position.set(v.laneCoord, v.y - 0.04, v.pos + v.dir * 1.56);
         dummy.updateMatrix();
         headlights.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(v.laneCoord, v.y - 0.04, v.pos - v.dir * 1.52);
+        dummy.position.set(v.laneCoord, v.y - 0.04, v.pos - v.dir * 1.56);
         dummy.updateMatrix();
         taillights.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(v.laneCoord, 1.5, v.pos + v.dir * 3.6);
+        dummy.updateMatrix();
+        beamPools.setMatrixAt(i, dummy.matrix);
       } else {
         if (v.pos > 205) v.pos = -205;
         if (v.pos < -205) v.pos = 205;
@@ -567,19 +639,24 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
         dummy.updateMatrix();
         cabs.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(v.pos + v.dir * 1.52, v.y - 0.04, v.laneCoord);
+        dummy.position.set(v.pos + v.dir * 1.56, v.y - 0.04, v.laneCoord);
         dummy.updateMatrix();
         headlights.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(v.pos - v.dir * 1.52, v.y - 0.04, v.laneCoord);
+        dummy.position.set(v.pos - v.dir * 1.56, v.y - 0.04, v.laneCoord);
         dummy.updateMatrix();
         taillights.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(v.pos + v.dir * 3.6, 0.88, v.laneCoord);
+        dummy.updateMatrix();
+        beamPools.setMatrixAt(i, dummy.matrix);
       }
     }
     cars.instanceMatrix.needsUpdate = true;
     cabs.instanceMatrix.needsUpdate = true;
     headlights.instanceMatrix.needsUpdate = true;
     taillights.instanceMatrix.needsUpdate = true;
+    beamPools.instanceMatrix.needsUpdate = true;
 
     for (let i = 0; i < chopperCount; i++) {
       const a = elapsed * (0.2 + i * 0.04) + i * 1.1;

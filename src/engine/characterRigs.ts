@@ -71,19 +71,19 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
   const mainSuitMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: classicPBR.map,
-    bumpMap: classicPBR.bumpMap,
-    bumpScale: 0.035,
+    normalMap: classicPBR.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
     metalness: 0.18,
-    roughness: 0.34,
+    roughness: 0.32,
     clearcoat: 0.65,
     clearcoatRoughness: 0.18,
   });
   const secondaryMat = new THREE.MeshPhysicalMaterial({
     color: 0x1e3a8a,
-    bumpMap: classicPBR.bumpMap,
-    bumpScale: 0.025,
+    normalMap: classicPBR.normalMap,
+    normalScale: new THREE.Vector2(0.7, 0.7),
     metalness: 0.22,
-    roughness: 0.38,
+    roughness: 0.36,
     clearcoat: 0.45,
   });
   const eyeWhiteMat = new THREE.MeshStandardMaterial({
@@ -103,8 +103,8 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
   });
   const symTendrilMat = new THREE.MeshPhysicalMaterial({
     color: 0x050508,
-    bumpMap: symbiotePBR.bumpMap,
-    bumpScale: 0.04,
+    normalMap: symbiotePBR.normalMap,
+    normalScale: new THREE.Vector2(0.95, 0.95),
     clearcoat: 1.0,
     roughness: 0.12,
   });
@@ -249,14 +249,14 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
 
   const setSymbioteMode = (enabled: boolean) => {
     mainSuitMat.map = enabled ? symbiotePBR.map : classicPBR.map;
-    mainSuitMat.bumpMap = enabled ? symbiotePBR.bumpMap : classicPBR.bumpMap;
-    mainSuitMat.roughness = enabled ? 0.14 : 0.34;
+    mainSuitMat.normalMap = enabled ? symbiotePBR.normalMap : classicPBR.normalMap;
+    mainSuitMat.roughness = enabled ? 0.14 : 0.32;
     mainSuitMat.clearcoat = enabled ? 1.0 : 0.65;
     mainSuitMat.needsUpdate = true;
 
     secondaryMat.color.setHex(enabled ? 0x09090f : 0x1e3a8a);
-    secondaryMat.bumpMap = enabled ? symbiotePBR.bumpMap : classicPBR.bumpMap;
-    secondaryMat.roughness = enabled ? 0.14 : 0.38;
+    secondaryMat.normalMap = enabled ? symbiotePBR.normalMap : classicPBR.normalMap;
+    secondaryMat.roughness = enabled ? 0.14 : 0.36;
     wingMat.emissive.setHex(enabled ? 0xa855f7 : 0x38bdf8);
     symbioteTendrils.forEach((t) => {
       t.visible = enabled;
@@ -396,8 +396,8 @@ export function createVillainRig(archetype: VillainArchetype): ArticulatedVillai
                 ? 0x5c2d16
                 : 0x18181b,
     map: venomPBR?.map || null,
-    bumpMap: venomPBR?.bumpMap || null,
-    bumpScale: isVenom ? 0.055 : 0,
+    normalMap: venomPBR?.normalMap || null,
+    normalScale: isVenom ? new THREE.Vector2(1.1, 1.1) : new THREE.Vector2(0, 0),
     metalness: isVenom ? 0.25 : 0.78,
     roughness: isVenom ? 0.14 : 0.26,
     clearcoat: isVenom ? 1.0 : 0.7,
