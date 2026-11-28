@@ -6,11 +6,14 @@ import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { Water } from "three/examples/jsm/objects/Water.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import type { VoiceTrackKey, WorldId } from "@/data/portfolioData";
 import { buildExpandedBengaluruCity } from "@/engine/cityGenerator";
+import { createOpticalFlareTexture } from "@/engine/pbrMaterials";
 import {
   animateHeroRig,
   animateVillainRig,
@@ -272,9 +275,9 @@ export function SpatialLiquidScene({
     s.onMissionEvent = onMissionEvent;
 
     if (enteringCampaign) {
-      const startZ = [38, -32, -98, -134, -152, -184, -220, -264][activeMissionIdx] ?? 38;
+      const startZ = [38, -34, -104, -142, -160, -192, -230, -281][activeMissionIdx] ?? 38;
       s.pendingResetStage = activeMissionIdx;
-      s.swingState.pos.set(0, activeMissionIdx === 0 || activeMissionIdx === 5 ? 20 : 10, startZ);
+      s.swingState.pos.set(0, activeMissionIdx === 0 || activeMissionIdx === 5 ? 20 : activeMissionIdx === 7 ? 12.5 : 8.5, startZ);
       s.swingState.vel.set(0, 2, -15);
       s.swingState.yaw = 0;
       s.swingState.pitch = -0.04;
@@ -358,25 +361,36 @@ export function SpatialLiquidScene({
 
     const camera = new THREE.PerspectiveCamera(58, window.innerWidth / Math.max(window.innerHeight, 1), 0.5, 1600);
 
-    // 1. Cinema Post-Processing: RenderPass -> Tight Optical UnrealBloom -> Linear SMAA -> ACES OutputPass
+    // 1. GTA-6 Post-Processing Pipeline: Render -> Ground-Truth AO -> Optical Bloom -> SMAA -> ACES Output
     const composer = new EffectComposer(renderer);
     composer.setPixelRatio(dpr);
     composer.setSize(window.innerWidth, window.innerHeight);
     const renderPass = new RenderPass(scene, camera);
+    const gtaoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+    gtaoPass.output = GTAOPass.OUTPUT.Default;
+    gtaoPass.blendIntensity = 0.5;
+    gtaoPass.updateGtaoMaterial({
+      radius: 0.45,
+      distanceExponent: 1.8,
+      thickness: 1.35,
+      scale: 1.0,
+      samples: 12,
+    });
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.24, // Subtle filmic specular highlight bloom (zero washout)
-      0.36,
-      0.90
+      0.16,
+      0.32,
+      1.05
     );
     const smaaPass = new SMAAPass();
     const outputPass = new OutputPass();
     composer.addPass(renderPass);
+    composer.addPass(gtaoPass);
     composer.addPass(bloomPass);
     composer.addPass(smaaPass);
     composer.addPass(outputPass);
 
-    // 2. Atmospheric Sky + Reflective Bayfront Water + Off-Axis Shadowing Twilight Light
+    // 2. Fallback Sky + Real CC0 Poly Haven HDRI Skybox (Shanghai Bund Dusk & JHB Golden Sunset) + Harbor Water
     const sky = new Sky();
     sky.scale.setScalar(5500);
     scene.add(sky);
@@ -391,23 +405,23 @@ export function SpatialLiquidScene({
     if (skyUniforms["cloudElevation"]) skyUniforms["cloudElevation"].value = 0.65;
 
     const waterNormals = createWaterNormalTexture();
-    const waterGeo = new THREE.PlaneGeometry(60, 820);
+    const waterGeo = new THREE.PlaneGeometry(520, 420);
     const water = new Water(waterGeo, {
       textureWidth: 512,
       textureHeight: 512,
       waterNormals,
       sunDirection: new THREE.Vector3(),
-      sunColor: 0x93c5fd,
+      sunColor: 0xfdba74,
       waterColor: 0x040d1a,
-      distortionScale: 1.7,
+      distortionScale: 1.9,
       fog: true,
     });
     water.rotation.x = -Math.PI / 2;
-    water.position.set(0, 0, -155);
+    water.position.set(0, 0.25, -490);
     scene.add(water);
 
-    const hemiLight = new THREE.HemisphereLight(0x94b8e8, 0x0b101b, 1.05);
-    const sunLight = new THREE.DirectionalLight(0xfde68a, 2.2);
+    const hemiLight = new THREE.HemisphereLight(0xf4b2c7, 0x0b101b, 1.15);
+    const sunLight = new THREE.DirectionalLight(0xffedd5, 2.35);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 10;
@@ -418,22 +432,84 @@ export function SpatialLiquidScene({
     sunLight.shadow.camera.bottom = -95;
     sunLight.shadow.bias = -0.0004;
 
-    const cityRimLight = new THREE.DirectionalLight(0x60a5fa, 1.3);
+    const flareTex = createOpticalFlareTexture();
+    const sunFlareMat = new THREE.SpriteMaterial({
+      map: flareTex,
+      color: 0xffdcb8,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const sunFlareSprite = new THREE.Sprite(sunFlareMat);
+    sunFlareSprite.scale.set(95, 95, 1);
+    sunLight.add(sunFlareSprite);
+
+    const cityRimLight = new THREE.DirectionalLight(0x60a5fa, 1.05);
     cityRimLight.position.set(-60, 50, -120);
 
-    // Localized Cinema Character Key & Arena Rim Lights (ensures Spider-Man & Venom never crush into dark silhouettes!)
-    const heroKeyLight = new THREE.PointLight(0xe0f2fe, 55, 65, 1.4);
-    const arenaBounceLight = new THREE.PointLight(0xfdba74, 48, 85, 1.4);
+    // Localized Cinema Character Key & Arena Rim Lights (subtle fill with zero specular blowout!)
+    const heroKeyLight = new THREE.PointLight(0xe0f2fe, 4.5, 48, 1.5);
+    const arenaBounceLight = new THREE.PointLight(0xfdba74, 3.8, 60, 1.5);
     scene.add(hemiLight, sunLight, sunLight.target, cityRimLight, heroKeyLight, arenaBounceLight);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
+    const hdrLoader = new HDRLoader();
+    const hdrCache: Partial<Record<"light" | "dark", THREE.DataTexture>> = {};
+    let disposed = false;
     let envRT: THREE.WebGLRenderTarget | null = null;
     const sunVec = new THREE.Vector3();
     let lastAppliedTheme: "light" | "dark" | null = null;
 
+    const bindHdrEnvironment = (currentTheme: "light" | "dark", hdrTex: THREE.DataTexture) => {
+      if (disposed) return;
+      hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+      const oldRT = envRT;
+      envRT = pmrem.fromEquirectangular(hdrTex);
+      scene.environment = envRT.texture;
+      scene.background = hdrTex;
+      scene.backgroundBlurriness = 0.01;
+      scene.backgroundIntensity = currentTheme === "light" ? 0.92 : 0.64;
+      scene.environmentIntensity = currentTheme === "light" ? 0.78 : 0.72;
+      const rotY = currentTheme === "light" ? 1.45 : 3.95;
+      scene.backgroundRotation.set(0, rotY, 0);
+      scene.environmentRotation.set(0, rotY, 0);
+      sky.visible = false;
+      oldRT?.dispose();
+    };
+
+    const loadHdrForTheme = (targetTheme: "light" | "dark") => {
+      if (hdrCache[targetTheme]) {
+        if (stateRef.current.theme === targetTheme) {
+          bindHdrEnvironment(targetTheme, hdrCache[targetTheme]!);
+        }
+        return;
+      }
+      const path = targetTheme === "light" ? "/assets/pbr/sunset_jhb_1k.hdr" : "/assets/pbr/shanghai_bund_1k.hdr";
+      hdrLoader.load(
+        path,
+        (tex) => {
+          if (disposed) {
+            tex.dispose();
+            return;
+          }
+          hdrCache[targetTheme] = tex;
+          if (stateRef.current.theme === targetTheme) {
+            bindHdrEnvironment(targetTheme, tex);
+          }
+        },
+        undefined,
+        () => {
+          // Fallback cleanly to procedural Sky if HDR load fails
+          sky.visible = true;
+        }
+      );
+    };
+
     const applyLightingPreset = (currentTheme: "light" | "dark") => {
-      // Off-axis lateral sunset/twilight angle prevents blinding horizon solar glare down the road!
-      const elev = currentTheme === "light" ? 19.0 : 5.5;
+      // Off-axis golden-hour solar azimuth casting long architectural shadows across Broadway
+      const elev = currentTheme === "light" ? 18.0 : 7.5;
       const phi = THREE.MathUtils.degToRad(90 - elev);
       const theta = THREE.MathUtils.degToRad(118);
       sunVec.setFromSphericalCoords(1, phi, theta);
@@ -441,36 +517,41 @@ export function SpatialLiquidScene({
       water.material.uniforms["sunDirection"].value.copy(sunVec).normalize();
 
       if (currentTheme === "light") {
-        renderer.toneMappingExposure = 0.88;
+        renderer.toneMappingExposure = 0.78;
         skyUniforms["rayleigh"].value = 1.6;
         skyUniforms["turbidity"].value = 4.2;
-        fog.color.setHex(0x9fb8d6);
-        fog.density = 0.0021;
+        fog.color.setHex(0xb8a498);
+        fog.density = 0.0014;
         water.material.uniforms["waterColor"].value.setHex(0x0c4a6e);
-        water.material.uniforms["sunColor"].value.setHex(0xffffff);
-        hemiLight.intensity = 1.5;
-        sunLight.intensity = 2.6;
-        bloomPass.strength = 0.16;
+        water.material.uniforms["sunColor"].value.setHex(0xfef3c7);
+        hemiLight.intensity = 1.15;
+        sunLight.intensity = 2.15;
+        bloomPass.strength = 0.14;
       } else {
-        renderer.toneMappingExposure = 0.86;
+        renderer.toneMappingExposure = 0.84;
         skyUniforms["rayleigh"].value = 2.6;
         skyUniforms["turbidity"].value = 6.2;
-        fog.color.setHex(0x060b16);
-        fog.density = 0.0024;
+        fog.color.setHex(0x070b17);
+        fog.density = 0.0016;
         water.material.uniforms["waterColor"].value.setHex(0x040d1b);
-        water.material.uniforms["sunColor"].value.setHex(0x93c5fd);
-        hemiLight.intensity = 1.1;
-        sunLight.intensity = 2.1;
-        bloomPass.strength = 0.24;
+        water.material.uniforms["sunColor"].value.setHex(0xf9a8d4);
+        hemiLight.intensity = 0.95;
+        sunLight.intensity = 1.85;
+        bloomPass.strength = 0.16;
       }
 
-      if (skyUniforms["showSunDisc"]) skyUniforms["showSunDisc"].value = 0.0;
-      const oldRT = envRT;
-      envRT = pmrem.fromScene(sky as unknown as THREE.Scene, 0.04);
-      scene.environment = envRT.texture;
-      oldRT?.dispose();
-      // Keep showSunDisc off in dark dusk so no white disc blows out center skyline!
-      if (skyUniforms["showSunDisc"]) skyUniforms["showSunDisc"].value = currentTheme === "light" ? 0.6 : 0.0;
+      if (hdrCache[currentTheme]) {
+        bindHdrEnvironment(currentTheme, hdrCache[currentTheme]!);
+      } else {
+        sky.visible = true;
+        if (skyUniforms["showSunDisc"]) skyUniforms["showSunDisc"].value = 0.0;
+        const oldRT = envRT;
+        envRT = pmrem.fromScene(sky as unknown as THREE.Scene, 0.04);
+        scene.environment = envRT.texture;
+        scene.background = null;
+        oldRT?.dispose();
+        loadHdrForTheme(currentTheme);
+      }
       lastAppliedTheme = currentTheme;
     };
     applyLightingPreset(stateRef.current.theme);
@@ -638,21 +719,21 @@ export function SpatialLiquidScene({
       });
     });
 
-    addVillainTarget(1, 0, "SYNDICATE RAIDER 01", "enforcer", [-7, 7.2, -52], 1, 6.5);
-    addVillainTarget(1, 1, "SYNDICATE RAIDER 02", "enforcer", [7, 7.2, -52], 1, 6.5);
-    addVillainTarget(1, 2, "BRIDGE STRIKER 03", "enforcer", [-5, 3.2, -74], 1, 6.5);
-    addVillainTarget(1, 3, "AVENUE GUARD 04", "enforcer", [6, 3.2, -88], 1, 6.5);
+    addVillainTarget(1, 0, "SYNDICATE RAIDER 01", "enforcer", [-7, 7.02, -52], 1, 6.5);
+    addVillainTarget(1, 1, "SYNDICATE RAIDER 02", "enforcer", [7, 7.02, -52], 1, 6.5);
+    addVillainTarget(1, 2, "BRIDGE STRIKER 03", "enforcer", [-10, 1.52, -74], 1, 6.5);
+    addVillainTarget(1, 3, "AVENUE GUARD 04", "enforcer", [10, 1.52, -88], 1, 6.5);
     addVillainTarget(2, 0, "ELECTRO SURGE", "electro", [0, 14, -124], 4, 8.5);
-    addVillainTarget(3, 0, "IRON RHINO", "rhino", [0, 3.2, -158], 5, 9.5);
-    addVillainTarget(4, 0, "DOC OCTO-ARM", "ock", [0, 7.2, -175], 5, 9.0);
+    addVillainTarget(3, 0, "IRON RHINO", "rhino", [-6, 1.52, -158], 5, 9.5);
+    addVillainTarget(4, 0, "DOC OCTO-ARM", "ock", [0, 7.02, -175], 5, 9.0);
     addVillainTarget(5, 0, "SKY GOBLIN", "goblin", [-7, 21, -206], 2, 8.0);
-    addVillainTarget(5, 1, "KRAVEN HUNTER", "kraven", [7, 3.2, -214], 2, 7.5);
-    addVillainTarget(6, 0, "SYMBIOTE SPAWN 01", "enforcer", [-8, 3.2, -242], 2, 6.5);
-    addVillainTarget(6, 1, "SYMBIOTE SPAWN 02", "enforcer", [8, 3.2, -248], 2, 6.5);
-    addVillainTarget(6, 2, "SYMBIOTE ALPHA 03", "kraven", [0, 3.2, -258], 2, 7.0);
+    addVillainTarget(5, 1, "KRAVEN HUNTER", "kraven", [10, 1.52, -214], 2, 7.5);
+    addVillainTarget(6, 0, "SYMBIOTE SPAWN 01", "enforcer", [-11, 1.52, -242], 2, 6.5);
+    addVillainTarget(6, 1, "SYMBIOTE SPAWN 02", "enforcer", [11, 1.52, -248], 2, 6.5);
+    addVillainTarget(6, 2, "SYMBIOTE ALPHA 03", "kraven", [6, 1.52, -258], 2, 7.0);
 
     const venomIdx = targetEntities.length;
-    addVillainTarget(7, 0, "VENOM · SYMBIOTE OVERLORD", "venom", [0, 7.2, -295], 8, 12.0);
+    addVillainTarget(7, 0, "VENOM · SYMBIOTE OVERLORD", "venom", [0, 7.02, -298], 8, 12.0);
 
     const camCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 24, 58),
@@ -698,15 +779,17 @@ export function SpatialLiquidScene({
         beamTimer = 0.24;
 
         s.swingState.attached = false;
-        s.swingState.strikeDashTimer = 0.22;
+        s.swingState.glideDeployed = false;
+        s.swingState.strikeDashTimer = 0.44;
+        const zStandOff = t.stage === 7 ? 6.4 : t.stage === 4 ? 5.6 : 5.8;
         s.swingState.strikeTarget.set(
-          t.mesh.position.x - 2.2,
-          Math.max(t.mesh.position.y + 1.2, 4),
-          t.mesh.position.z + (t.stage === 7 ? 11.5 : 6.5)
+          t.mesh.position.x - 1.55,
+          Math.max(t.mesh.position.y, 1.52),
+          t.mesh.position.z + zStandOff
         );
-        const dx = t.mesh.position.x - s.swingState.pos.x;
-        const dz = t.mesh.position.z - s.swingState.pos.z;
-        if (Math.hypot(dx, dz) > 1) s.swingState.yaw = Math.atan2(-dx, -dz);
+        const dx = t.mesh.position.x - s.swingState.strikeTarget.x;
+        const dz = t.mesh.position.z - s.swingState.strikeTarget.z;
+        if (Math.hypot(dx, dz) > 0.5) s.swingState.yaw = Math.atan2(-dx, -dz);
         s.poseStrikeTimer = 0.36;
       }
 
@@ -889,6 +972,7 @@ export function SpatialLiquidScene({
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
       composer.setSize(window.innerWidth, window.innerHeight);
+      gtaoPass.setSize(window.innerWidth, window.innerHeight);
       bloomPass.resolution.set(window.innerWidth, window.innerHeight);
     };
 
@@ -1072,7 +1156,7 @@ export function SpatialLiquidScene({
               ? "swing"
               : s.swingState.glideDeployed
                 ? "glide"
-                : hSpeed > 4 && s.swingState.pos.y <= 3.8
+                : hSpeed > 4
                   ? "sprint"
                   : "idle";
         animateHeroRig(heroRig, mode, elapsed, s.swingState.glideDeployed ? 1 : 0);
@@ -1115,16 +1199,16 @@ export function SpatialLiquidScene({
           rightTrailGeo.attributes.position.needsUpdate = true;
         }
 
-        // Insomniac Over-The-Shoulder Action Camera so Spider-Man + Villains frame cleanly!
-        const camBack = 7.8 + Math.min(hSpeed * 0.14, 7.0);
-        const shoulderOffset = 1.65;
+        // Insomniac Over-The-Shoulder Action Camera cleanly above deck barriers
+        const camBack = 6.6 + Math.min(hSpeed * 0.14, 7.0);
+        const shoulderOffset = 1.05;
         _v1.set(
           Math.sin(s.swingState.yaw) * camBack - Math.cos(s.swingState.yaw) * shoulderOffset,
-          3.4 + s.swingState.pitch * 2.8,
+          3.4 + s.swingState.pitch * 2.5,
           Math.cos(s.swingState.yaw) * camBack + Math.sin(s.swingState.yaw) * shoulderOffset
         );
         _camDesired.copy(s.swingState.pos).add(_v1);
-        _camDesired.y = Math.max(_camDesired.y, 2.8);
+        _camDesired.y = Math.max(_camDesired.y, s.swingState.pos.y + 1.8, 3.0);
         if (s.shakeTimer > 0) {
           _camDesired.x += (Math.random() - 0.5) * 0.9;
           _camDesired.y += (Math.random() - 0.5) * 0.9;
@@ -1300,6 +1384,7 @@ export function SpatialLiquidScene({
     animate();
 
     return () => {
+      disposed = true;
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("pointermove", onPointerMove);
@@ -1310,6 +1395,10 @@ export function SpatialLiquidScene({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("resize", onResize);
       envRT?.dispose();
+      hdrCache.light?.dispose();
+      hdrCache.dark?.dispose();
+      flareTex.dispose();
+      sunFlareMat.dispose();
       pmrem.dispose();
       waterNormals.dispose();
       waterGeo.dispose();
@@ -1329,6 +1418,7 @@ export function SpatialLiquidScene({
       trailMat.dispose();
       pGeo.dispose();
       pMat.dispose();
+      gtaoPass.dispose();
       bloomPass.dispose();
       smaaPass.dispose();
       composer.dispose();

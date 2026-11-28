@@ -112,15 +112,19 @@ export function stepHeroPhysics(
   // Zip-Strike dash overrides gravity while homing on villain
   if (state.strikeDashTimer > 0) {
     state.strikeDashTimer = Math.max(0, state.strikeDashTimer - dt);
+    state.glideDeployed = false;
     _dir.copy(state.strikeTarget).sub(state.pos);
     const d = _dir.length();
     if (d > 2.4) {
       _dir.divideScalar(d);
-      state.vel.copy(_dir).multiplyScalar(68);
+      state.vel.copy(_dir).multiplyScalar(96);
       state.pos.addScaledVector(state.vel, dt);
-      state.pitch = Math.atan2(_dir.y, Math.hypot(_dir.x, _dir.z)) * 0.7;
+      state.pitch = Math.atan2(_dir.y, Math.hypot(_dir.x, _dir.z)) * 0.45;
     } else {
-      state.vel.multiplyScalar(0.35);
+      state.pos.copy(state.strikeTarget);
+      state.vel.set(0, 0, 0);
+      state.pitch = 0;
+      state.glideDeployed = false;
       state.strikeDashTimer = 0;
     }
     resolveCollisions(state, buildings);
@@ -178,8 +182,22 @@ export function stepHeroPhysics(
     const horizSpd = Math.hypot(state.vel.x, state.vel.z);
     state.pitch = THREE.MathUtils.clamp(Math.atan2(state.vel.y, Math.max(horizSpd, 4)) * 0.75, -0.8, 0.72);
   } else {
-    // Free Air / Web-Wing Glide / Street Sprint
-    const nearGround = state.pos.y <= 3.6;
+    // Free Air / Web-Wing Glide / Altitude-Aware Surface Grounding
+    let surfaceHeight = 1.52;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (
+        state.pos.x > b.minX - 1.6 &&
+        state.pos.x < b.maxX + 1.6 &&
+        state.pos.z > b.minZ - 1.6 &&
+        state.pos.z < b.maxZ + 1.6 &&
+        state.pos.y >= b.height - 1.6
+      ) {
+        surfaceHeight = Math.max(surfaceHeight, b.height);
+      }
+    }
+    const altitude = state.pos.y - surfaceHeight;
+    const nearGround = altitude <= 0.85;
     if (nearGround && inputForward === 0 && inputClimb <= 0) {
       state.vel.x *= 0.85;
       state.vel.z *= 0.85;
@@ -194,8 +212,8 @@ export function stepHeroPhysics(
       state.vel.y = 0;
       state.glideDeployed = false;
     } else {
-      // Airborne Web-Wing Glide
-      state.glideDeployed = state.pos.y > 6;
+      // Airborne Web-Wing Glide only when genuinely 5m+ above current roof/bridge/street
+      state.glideDeployed = altitude > 5.0;
       const glideGravity = state.glideDeployed ? 6.2 : gravity;
       state.vel.y -= glideGravity * dt;
       state.vel.y += inputClimb * 26 * dt;
@@ -230,16 +248,16 @@ export function stepHeroPhysics(
 }
 
 function resolveCollisions(state: SwingState, buildings: BuildingBox[]): void {
-  // Street / Deck floor clamp
-  if (state.pos.y < 3.2) {
-    state.pos.y = 3.2;
+  // Street / Deck floor clamp matched to wet asphalt top (y = 1.48)
+  if (state.pos.y < 1.52) {
+    state.pos.y = 1.52;
     if (state.vel.y < 0) state.vel.y = 0;
   }
   state.pos.x = THREE.MathUtils.clamp(state.pos.x, -215, 215);
-  state.pos.y = THREE.MathUtils.clamp(state.pos.y, 3.2, 118);
+  state.pos.y = THREE.MathUtils.clamp(state.pos.y, 1.52, 118);
   state.pos.z = THREE.MathUtils.clamp(state.pos.z, -335, 115);
 
-  // Smooth AABB Building Side Deflection & Rooftop Perch Landing
+  // Smooth AABB Building Side Deflection & Rooftop/Bridge Perch Landing
   const margin = 1.6;
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
@@ -249,9 +267,9 @@ function resolveCollisions(state: SwingState, buildings: BuildingBox[]): void {
       state.pos.z > b.minZ - margin &&
       state.pos.z < b.maxZ + margin
     ) {
-      // Standing or landing on skyscraper roof!
-      if (state.pos.y >= b.height - 2.2) {
-        state.pos.y = Math.max(state.pos.y, b.height + 1.4);
+      // Standing or landing on skyscraper roof or suspension bridge deck!
+      if (state.pos.y >= b.height - 3.2) {
+        state.pos.y = Math.max(state.pos.y, b.height + 0.02);
         if (state.vel.y < 0) state.vel.y = 0;
         continue;
       }

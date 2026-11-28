@@ -5,13 +5,54 @@ export interface PBRMapSet {
   roughnessMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
   emissiveMap?: THREE.CanvasTexture;
+  alphaMap?: THREE.CanvasTexture;
+  dispose: () => void;
+}
+
+export interface PhotographedPBRSet {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  roughnessMap: THREE.Texture;
   dispose: () => void;
 }
 
 /**
- * Converts a grayscale height canvas into a true tangent-space RGB Normal Map (NoColorSpace).
+ * Loads CC0 Poly Haven 1K photographed PBR textures cleanly with repeat wrapping & anisotropy.
  */
-function heightToNormalMap(
+export function loadPhotographedPBR(
+  baseName: "asphalt" | "concrete" | "pave",
+  repeatX: number,
+  repeatY: number
+): PhotographedPBRSet {
+  const loader = new THREE.TextureLoader();
+  const setup = (url: string, isColor: boolean) => {
+    const tex = loader.load(url);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.anisotropy = 8;
+    return tex;
+  };
+  const map = setup(`/assets/pbr/${baseName}_diff.jpg`, true);
+  const normalMap = setup(`/assets/pbr/${baseName}_nor.jpg`, false);
+  const roughnessMap = setup(`/assets/pbr/${baseName}_rough.jpg`, false);
+  return {
+    map,
+    normalMap,
+    roughnessMap,
+    dispose: () => {
+      map.dispose();
+      normalMap.dispose();
+      roughnessMap.dispose();
+    },
+  };
+}
+
+/**
+ * Converts a grayscale height canvas into a tangent-space RGB Normal Map (NoColorSpace).
+ */
+export function heightToNormalMap(
   heightCanvas: HTMLCanvasElement,
   strength: number,
   repeatX = 1,
@@ -64,10 +105,10 @@ function heightToNormalMap(
 export type TowerStyle = "cobalt-glass" | "bronze-steel" | "obsidian-granite";
 
 /**
- * Generates realistic architectural skyscraper facades with real Sobel tangent-space normal maps.
+ * Generates ultra-crisp 1024x1024 architectural skyscraper curtain walls with blinds, recessed spandrels & realistic room depth.
  */
 export function createSkyscraperFacadePBR(style: TowerStyle): PBRMapSet {
-  const w = 512;
+  const w = 1024;
   const h = 1024;
 
   const baseC = document.createElement("canvas");
@@ -91,43 +132,42 @@ export function createSkyscraperFacadePBR(style: TowerStyle): PBRMapSet {
   const eCtx = emC.getContext("2d")!;
 
   const frameColor =
-    style === "cobalt-glass" ? "#151d2b" : style === "bronze-steel" ? "#26211d" : "#0e1118";
+    style === "cobalt-glass" ? "#131a26" : style === "bronze-steel" ? "#241e19" : "#0b0f17";
   const glassTop =
-    style === "cobalt-glass" ? "#0d223c" : style === "bronze-steel" ? "#1e1b18" : "#0b1322";
+    style === "cobalt-glass" ? "#0b1e34" : style === "bronze-steel" ? "#1b1713" : "#09111f";
   const glassBot =
-    style === "cobalt-glass" ? "#153254" : style === "bronze-steel" ? "#2b2520" : "#121b2d";
+    style === "cobalt-glass" ? "#163556" : style === "bronze-steel" ? "#2a231c" : "#131f33";
 
   bCtx.fillStyle = frameColor;
   bCtx.fillRect(0, 0, w, h);
-  rCtx.fillStyle = style === "obsidian-granite" ? "#989898" : "#6c6c6c";
+  rCtx.fillStyle = style === "obsidian-granite" ? "#989898" : "#646464";
   rCtx.fillRect(0, 0, w, h);
-  hCtx.fillStyle = "#e8e8e8"; // Structural mullions proud of glass
+  hCtx.fillStyle = "#ececec";
   hCtx.fillRect(0, 0, w, h);
   eCtx.fillStyle = "#000000";
   eCtx.fillRect(0, 0, w, h);
 
-  const cols = style === "obsidian-granite" ? 8 : 10;
-  const rows = style === "bronze-steel" ? 28 : 32;
+  const cols = style === "obsidian-granite" ? 12 : 16;
+  const rows = style === "bronze-steel" ? 30 : 34;
   const cw = w / cols;
   const ch = h / rows;
 
   for (let r = 0; r < rows; r++) {
-    // Structural spandrel mechanical/floor band every floor
-    const spandrelH = r % 8 === 0 ? 10 : 6;
-    bCtx.fillStyle = style === "bronze-steel" ? "#2f2924" : "#101622";
+    const isMech = r % 9 === 0;
+    const spandrelH = isMech ? 9 : 5;
+    bCtx.fillStyle = style === "bronze-steel" ? "#2c251f" : "#0f1622";
     bCtx.fillRect(0, r * ch, w, spandrelH);
     hCtx.fillStyle = "#ffffff";
     hCtx.fillRect(0, r * ch, w, spandrelH);
 
-    // Occasional occupied office floors vs dark vacant stories
-    const floorLitRate = r % 6 === 0 ? 0.58 : Math.random() > 0.35 ? 0.28 : 0.05;
+    const floorLitRate = isMech ? 0.04 : r % 5 === 0 ? 0.56 : Math.random() > 0.3 ? 0.3 : 0.06;
 
     for (let c = 0; c < cols; c++) {
       const padX = style === "obsidian-granite" ? 6 : 3;
       const px = c * cw + padX;
       const py = r * ch + spandrelH + 1;
       const pw = cw - padX * 2;
-      const ph = ch - spandrelH - 4;
+      const ph = ch - spandrelH - 3;
 
       const grad = bCtx.createLinearGradient(px, py, px, py + ph);
       grad.addColorStop(0, glassTop);
@@ -136,33 +176,33 @@ export function createSkyscraperFacadePBR(style: TowerStyle): PBRMapSet {
       bCtx.fillStyle = grad;
       bCtx.fillRect(px, py, pw, ph);
 
-      // Architectural mirror glass low roughness
-      rCtx.fillStyle = "#0e0e0e";
+      // Glossy exterior glazing
+      rCtx.fillStyle = "#090909";
       rCtx.fillRect(px, py, pw, ph);
 
-      // Recessed pane depth
-      hCtx.fillStyle = "#3a3a3a";
+      // Recessed window bay normal relief
+      hCtx.fillStyle = "#323232";
       hCtx.fillRect(px, py, pw, ph);
 
-      // Subtle architectural blinds inside windows
-      if (Math.random() > 0.4) {
-        const drop = ph * (0.2 + Math.random() * 0.45);
-        bCtx.fillStyle = "rgba(25, 35, 50, 0.45)";
+      // Venetian blinds / interior curtain silhouette
+      if (Math.random() > 0.35) {
+        const drop = ph * (0.2 + Math.random() * 0.48);
+        bCtx.fillStyle = "rgba(18, 28, 42, 0.52)";
         bCtx.fillRect(px, py, pw, drop);
       }
 
-      // Realistic warm interior ceiling illumination (subtle luminance, NO harsh neon blocks!)
-      if (Math.random() < floorLitRate) {
+      // Warm realistic interior ceiling fixture gradient (soft filmic temperature variation)
+      if (!isMech && Math.random() < floorLitRate) {
         const emGrad = eCtx.createLinearGradient(px, py, px, py + ph);
-        const warm = Math.random() < 0.78;
+        const warm = Math.random() < 0.74;
         if (warm) {
-          emGrad.addColorStop(0, "rgba(255, 226, 180, 0.72)");
-          emGrad.addColorStop(0.5, "rgba(218, 174, 118, 0.36)");
-          emGrad.addColorStop(1, "rgba(65, 48, 30, 0.08)");
+          emGrad.addColorStop(0, "rgba(255, 224, 174, 0.78)");
+          emGrad.addColorStop(0.42, "rgba(220, 172, 112, 0.42)");
+          emGrad.addColorStop(1, "rgba(75, 52, 28, 0.1)");
         } else {
-          emGrad.addColorStop(0, "rgba(210, 232, 255, 0.62)");
-          emGrad.addColorStop(0.55, "rgba(130, 175, 225, 0.25)");
-          emGrad.addColorStop(1, "rgba(30, 50, 80, 0.05)");
+          emGrad.addColorStop(0, "rgba(205, 232, 255, 0.64)");
+          emGrad.addColorStop(0.48, "rgba(120, 172, 226, 0.28)");
+          emGrad.addColorStop(1, "rgba(25, 42, 70, 0.06)");
         }
         eCtx.fillStyle = emGrad;
         eCtx.fillRect(px, py + 2, pw, ph - 3);
@@ -181,7 +221,7 @@ export function createSkyscraperFacadePBR(style: TowerStyle): PBRMapSet {
 
   const map = wrap(baseC, true);
   const roughnessMap = wrap(roughC, false);
-  const normalMap = heightToNormalMap(heightC, 2.2);
+  const normalMap = heightToNormalMap(heightC, 2.4);
   const emissiveMap = wrap(emC, true);
 
   return {
@@ -199,10 +239,10 @@ export function createSkyscraperFacadePBR(style: TowerStyle): PBRMapSet {
 }
 
 /**
- * Generates warm lit retail street-level storefronts (cafes, lobbies, awnings) lining avenues.
+ * Generates high-contrast illuminated street-level storefronts (glass display bays & warm cafe lighting).
  */
 export function createStorefrontStripTex(): { map: THREE.CanvasTexture; emissiveMap: THREE.CanvasTexture } {
-  const w = 512;
+  const w = 1024;
   const h = 128;
   const baseC = document.createElement("canvas");
   baseC.width = w;
@@ -214,24 +254,24 @@ export function createStorefrontStripTex(): { map: THREE.CanvasTexture; emissive
   emC.height = h;
   const eCtx = emC.getContext("2d")!;
 
-  ctx.fillStyle = "#161b24";
+  ctx.fillStyle = "#11151d";
   ctx.fillRect(0, 0, w, h);
   eCtx.fillStyle = "#000000";
   eCtx.fillRect(0, 0, w, h);
 
-  for (let i = 0; i < 6; i++) {
-    const x = i * 85 + 6;
-    const grad = ctx.createLinearGradient(x, 24, x, 118);
-    grad.addColorStop(0, "#7c4a21");
-    grad.addColorStop(1, "#332215");
+  for (let i = 0; i < 10; i++) {
+    const x = i * 102 + 8;
+    const grad = ctx.createLinearGradient(x, 18, x, 120);
+    grad.addColorStop(0, i % 4 === 0 ? "#1e3a5f" : "#6e421d");
+    grad.addColorStop(1, "#1e1610");
     ctx.fillStyle = grad;
-    ctx.fillRect(x, 24, 72, 92);
+    ctx.fillRect(x, 18, 86, 102);
 
-    const eGrad = eCtx.createLinearGradient(x, 24, x, 118);
-    eGrad.addColorStop(0, i % 3 === 0 ? "rgba(186, 230, 253, 0.72)" : "rgba(254, 215, 170, 0.85)");
-    eGrad.addColorStop(1, "rgba(120, 75, 40, 0.2)");
+    const eGrad = eCtx.createLinearGradient(x, 18, x, 120);
+    eGrad.addColorStop(0, i % 4 === 0 ? "rgba(186, 230, 253, 0.78)" : "rgba(254, 215, 170, 0.88)");
+    eGrad.addColorStop(1, "rgba(110, 68, 32, 0.22)");
     eCtx.fillStyle = eGrad;
-    eCtx.fillRect(x + 3, 28, 66, 84);
+    eCtx.fillRect(x + 3, 22, 80, 94);
   }
 
   const map = new THREE.CanvasTexture(baseC);
@@ -244,117 +284,133 @@ export function createStorefrontStripTex(): { map: THREE.CanvasTexture; emissive
 }
 
 /**
- * Generates wet rain-puddled asphalt road with Sobel RGB normalMap & puddle mirror roughnessMap.
+ * Generates wet asphalt road striping & rain puddle alpha cutout mask over real planar Reflector.
  */
-export function createWetAsphaltPBR(): PBRMapSet {
+export function createWetAsphaltOverlay(): {
+  alphaMap: THREE.CanvasTexture;
+  markingMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  dispose: () => void;
+} {
   const s = 512;
-  const baseC = document.createElement("canvas");
-  baseC.width = s;
-  baseC.height = s;
-  const bCtx = baseC.getContext("2d")!;
+  const alphaC = document.createElement("canvas");
+  alphaC.width = s;
+  alphaC.height = s;
+  const aCtx = alphaC.getContext("2d")!;
+
+  const markC = document.createElement("canvas");
+  markC.width = s;
+  markC.height = s;
+  const mCtx = markC.getContext("2d")!;
 
   const roughC = document.createElement("canvas");
   roughC.width = s;
   roughC.height = s;
   const rCtx = roughC.getContext("2d")!;
 
-  const heightC = document.createElement("canvas");
-  heightC.width = s;
-  heightC.height = s;
-  const hCtx = heightC.getContext("2d")!;
-
-  bCtx.fillStyle = "#11151d";
-  bCtx.fillRect(0, 0, s, s);
-  rCtx.fillStyle = "#7c7c7c";
+  // Solid damp asphalt baseline (darker alphaMask only in crisp scattered rain puddles so road stays rich black!)
+  aCtx.fillStyle = "#e4e4e4";
+  aCtx.fillRect(0, 0, s, s);
+  rCtx.fillStyle = "#a8a8a8";
   rCtx.fillRect(0, 0, s, s);
-  hCtx.fillStyle = "#808080";
-  hCtx.fillRect(0, 0, s, s);
 
-  // Fine mineral asphalt tarmac grain
-  for (let i = 0; i < 8000; i++) {
-    const x = Math.random() * s;
-    const y = Math.random() * s;
-    const v = 13 + Math.floor(Math.random() * 20);
-    bCtx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
-    bCtx.fillRect(x, y, 2, 2);
+  mCtx.fillStyle = "#11141b";
+  mCtx.fillRect(0, 0, s, s);
 
-    const hv = 85 + Math.floor(Math.random() * 85);
-    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
-    hCtx.fillRect(x, y, 2, 2);
-  }
+  // Subtle weathered tire wear grooves
+  rCtx.fillStyle = "rgba(80, 80, 80, 0.55)";
+  [105, 195, 315, 405].forEach((tx) => {
+    rCtx.fillRect(tx - 16, 0, 32, s);
+  });
 
-  // Realistic Glossy Rain Puddles + Tire Wear Bands
-  for (let p = 0; p < 22; p++) {
-    const px = 56 + Math.random() * (s - 112);
+  // Focused dark reflective rain puddles (sharp contrast between coarse dark asphalt & glassy puddle mirrors)
+  for (let p = 0; p < 14; p++) {
+    const px = 48 + Math.random() * (s - 96);
     const py = Math.random() * s;
-    const rx = 20 + Math.random() * 48;
-    const ry = 28 + Math.random() * 75;
+    const rx = 18 + Math.random() * 34;
+    const ry = 28 + Math.random() * 62;
+
+    const aGrad = aCtx.createRadialGradient(px, py, 2, px, py, Math.max(rx, ry));
+    aGrad.addColorStop(0, "rgba(72, 72, 72, 0.92)");
+    aGrad.addColorStop(0.5, "rgba(128, 128, 128, 0.72)");
+    aGrad.addColorStop(1, "rgba(228, 228, 228, 0)");
+    aCtx.fillStyle = aGrad;
+    aCtx.beginPath();
+    aCtx.ellipse(px, py, rx, ry, (Math.random() - 0.5) * 0.4, 0, Math.PI * 2);
+    aCtx.fill();
+
     const rGrad = rCtx.createRadialGradient(px, py, 4, px, py, Math.max(rx, ry));
-    rGrad.addColorStop(0, "rgba(8, 8, 8, 0.98)");
-    rGrad.addColorStop(0.6, "rgba(28, 28, 28, 0.85)");
-    rGrad.addColorStop(1, "rgba(124, 124, 124, 0)");
+    rGrad.addColorStop(0, "rgba(10, 10, 10, 0.96)");
+    rGrad.addColorStop(0.65, "rgba(38, 38, 38, 0.7)");
+    rGrad.addColorStop(1, "rgba(158, 158, 158, 0)");
     rCtx.fillStyle = rGrad;
     rCtx.beginPath();
-    rCtx.ellipse(px, py, rx, ry, Math.random() * 0.5, 0, Math.PI * 2);
+    rCtx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
     rCtx.fill();
-
-    // Smooth liquid reflection puddle interior
-    hCtx.fillStyle = "rgba(128, 128, 128, 0.8)";
-    hCtx.beginPath();
-    hCtx.ellipse(px, py, rx * 0.78, ry * 0.78, 0, 0, Math.PI * 2);
-    hCtx.fill();
   }
 
-  // Granite sidewalk curbs
-  bCtx.fillStyle = "#222936";
-  bCtx.fillRect(0, 0, 44, s);
-  bCtx.fillRect(s - 44, 0, 44, s);
-  rCtx.fillStyle = "#a2a2a2";
-  rCtx.fillRect(0, 0, 44, s);
-  rCtx.fillRect(s - 44, 0, 44, s);
+  // Painted double amber lane edge & white dashed dividers (high opacity = solid painted paint)
+  mCtx.fillStyle = "rgba(218, 156, 28, 0.85)";
+  mCtx.fillRect(249, 0, 5, s);
+  mCtx.fillRect(258, 0, 5, s);
+  aCtx.fillStyle = "#e8e8e8";
+  aCtx.fillRect(248, 0, 16, s);
 
-  // Double Yellow Center Divider + Dashed Lanes + Zebra Crosswalk
-  bCtx.fillStyle = "rgba(212, 152, 22, 0.88)";
-  bCtx.fillRect(250, 0, 4, s);
-  bCtx.fillRect(258, 0, 4, s);
-
-  bCtx.fillStyle = "rgba(226, 232, 240, 0.74)";
-  for (let y = 18; y < s; y += 64) {
-    bCtx.fillRect(150, y, 5, 30);
-    bCtx.fillRect(357, y, 5, 30);
-  }
-  for (let x = 62; x < s - 64; x += 28) {
-    bCtx.fillRect(x, 12, 15, 26);
+  mCtx.fillStyle = "rgba(226, 232, 240, 0.72)";
+  for (let y = 16; y < s; y += 64) {
+    mCtx.fillRect(142, y, 5, 28);
+    mCtx.fillRect(365, y, 5, 28);
   }
 
   const wrap = (c: HTMLCanvasElement, color: boolean) => {
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(1, 24);
+    tex.repeat.set(1, 22);
     tex.anisotropy = 8;
     tex.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     return tex;
   };
 
-  const map = wrap(baseC, true);
+  const alphaMap = wrap(alphaC, false);
+  const markingMap = wrap(markC, true);
   const roughnessMap = wrap(roughC, false);
-  const normalMap = heightToNormalMap(heightC, 1.4, 1, 24);
 
   return {
-    map,
+    alphaMap,
+    markingMap,
     roughnessMap,
-    normalMap,
     dispose: () => {
-      map.dispose();
+      alphaMap.dispose();
+      markingMap.dispose();
       roughnessMap.dispose();
-      normalMap.dispose();
     },
   };
 }
 
 /**
- * Generates high-detail kevlar hex-weave & muscular normal maps for Spider-Man, Symbiote & Venom.
+ * Generates radial sunset optical flare sprite for realistic Lensflare.
+ */
+export function createOpticalFlareTexture(): THREE.CanvasTexture {
+  const s = 256;
+  const c = document.createElement("canvas");
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext("2d")!;
+  const grad = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  grad.addColorStop(0, "rgba(255, 248, 230, 0.95)");
+  grad.addColorStop(0.22, "rgba(253, 186, 116, 0.45)");
+  grad.addColorStop(0.55, "rgba(244, 114, 182, 0.14)");
+  grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, s, s);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Generates fine tactical carbon-kevlar woven fabric PBR maps for Spider-Man, Symbiote & Venom.
  */
 export function createTacticalSuitPBR(variant: "classic" | "symbiote" | "venom"): {
   map: THREE.CanvasTexture;
@@ -374,36 +430,37 @@ export function createTacticalSuitPBR(variant: "classic" | "symbiote" | "venom")
   if (variant === "classic") {
     const grad = ctx.createLinearGradient(0, 0, 0, s);
     grad.addColorStop(0, "#b91c1c");
-    grad.addColorStop(0.65, "#991b1b");
+    grad.addColorStop(0.62, "#991b1b");
     grad.addColorStop(1, "#1e3a8a");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, s, s);
   } else if (variant === "symbiote") {
-    ctx.fillStyle = "#0a0b10";
+    ctx.fillStyle = "#090a0f";
     ctx.fillRect(0, 0, s, s);
   } else {
     const grad = ctx.createLinearGradient(0, 0, 0, s);
-    grad.addColorStop(0, "#07070c");
-    grad.addColorStop(1, "#18142a");
+    grad.addColorStop(0, "#05060a");
+    grad.addColorStop(1, "#130f22");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, s, s);
   }
 
-  hCtx.fillStyle = "#787878";
+  // Micro-hex tactical kevlar weave (crisp high-frequency cloth normal relief)
+  hCtx.fillStyle = "#767676";
   hCtx.fillRect(0, 0, s, s);
-  hCtx.strokeStyle = variant === "classic" ? "#9e9e9e" : "#8f8f8f";
-  hCtx.lineWidth = 1.5;
-  for (let y = 0; y < s; y += 8) {
-    for (let x = 0; x < s; x += 8) {
-      hCtx.strokeRect(x + ((y / 8) % 2) * 4, y, 6, 6);
+  hCtx.strokeStyle = variant === "classic" ? "#989898" : "#929292";
+  hCtx.lineWidth = 1;
+  for (let y = 0; y < s; y += 6) {
+    for (let x = 0; x < s; x += 6) {
+      hCtx.strokeRect(x + ((y / 6) % 2) * 3, y, 4.5, 4.5);
     }
   }
 
   if (variant === "classic") {
-    ctx.strokeStyle = "rgba(10, 12, 18, 0.72)";
-    ctx.lineWidth = 2.5;
-    hCtx.strokeStyle = "#ffffff";
-    hCtx.lineWidth = 2.5;
+    ctx.strokeStyle = "rgba(8, 10, 16, 0.55)";
+    ctx.lineWidth = 1.6;
+    hCtx.strokeStyle = "#d8d8d8";
+    hCtx.lineWidth = 1.8;
     for (let x = 0; x <= s; x += 44) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
@@ -417,51 +474,36 @@ export function createTacticalSuitPBR(variant: "classic" | "symbiote" | "venom")
     for (let y = 0; y <= s * 0.72; y += 36) {
       ctx.beginPath();
       ctx.moveTo(0, y);
-      ctx.quadraticCurveTo(s / 2, y + 12, s, y);
+      ctx.quadraticCurveTo(s / 2, y + 10, s, y);
       ctx.stroke();
       hCtx.beginPath();
       hCtx.moveTo(0, y);
-      hCtx.quadraticCurveTo(s / 2, y + 12, s, y);
+      hCtx.quadraticCurveTo(s / 2, y + 10, s, y);
       hCtx.stroke();
     }
   } else {
-    hCtx.strokeStyle = "#c0c0c0";
-    hCtx.lineWidth = 3;
-    ctx.strokeStyle = variant === "venom" ? "rgba(139, 92, 246, 0.2)" : "rgba(255,255,255,0.08)";
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 24; i++) {
-      const startX = (i / 24) * s;
+    hCtx.strokeStyle = "#c4c4c4";
+    hCtx.lineWidth = 2.6;
+    ctx.strokeStyle = variant === "venom" ? "rgba(139, 92, 246, 0.22)" : "rgba(255,255,255,0.06)";
+    ctx.lineWidth = 1.8;
+    for (let i = 0; i < 26; i++) {
+      const startX = (i / 26) * s;
       hCtx.beginPath();
       hCtx.moveTo(startX, 0);
-      hCtx.bezierCurveTo(startX + 18, s * 0.35, startX - 18, s * 0.7, startX, s);
+      hCtx.bezierCurveTo(startX + 14, s * 0.35, startX - 14, s * 0.7, startX, s);
       hCtx.stroke();
       ctx.beginPath();
       ctx.moveTo(startX, 0);
-      ctx.bezierCurveTo(startX + 18, s * 0.35, startX - 18, s * 0.7, startX, s);
+      ctx.bezierCurveTo(startX + 14, s * 0.35, startX - 14, s * 0.7, startX, s);
       ctx.stroke();
     }
   }
 
-  const emblemColor = variant === "classic" ? "#05070c" : "#f8fafc";
-  ctx.fillStyle = emblemColor;
-  ctx.strokeStyle = emblemColor;
-  ctx.lineWidth = variant === "venom" ? 10 : 6;
-  ctx.beginPath();
-  ctx.ellipse(s / 2, s * 0.38, variant === "venom" ? 28 : 16, variant === "venom" ? 44 : 26, 0, 0, Math.PI * 2);
-  ctx.fill();
-  [-1, 1].forEach((dir) => {
-    for (let leg = 0; leg < 4; leg++) {
-      ctx.beginPath();
-      ctx.moveTo(s / 2, s * 0.36 + (leg - 1.5) * 10);
-      ctx.lineTo(s / 2 + dir * (variant === "venom" ? 86 : 48), s * 0.24 + leg * 36);
-      ctx.lineTo(s / 2 + dir * (variant === "venom" ? 115 : 64), s * 0.32 + leg * 42);
-      ctx.stroke();
-    }
-  });
-
   const map = new THREE.CanvasTexture(colC);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
-  const normalMap = heightToNormalMap(heightC, 1.8);
+  const normalMap = heightToNormalMap(heightC, 1.5);
   return { map, normalMap };
 }
