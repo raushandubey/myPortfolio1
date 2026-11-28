@@ -67,6 +67,9 @@ export default function FounderQuestPage() {
   const [campaignFinished, setCampaignFinished] = useState(false);
   const [bonusXP, setBonusXP] = useState(0);
   const [triggerAttackNonce, setTriggerAttackNonce] = useState(0);
+  const [triggerParryNonce, setTriggerParryNonce] = useState(0);
+  const [triggerFinisherNonce, setTriggerFinisherNonce] = useState(0);
+  const [swingHoldActive, setSwingHoldActive] = useState(false);
   const [typewriterSource, setTypewriterSource] = useState<{
     title: string;
     eraBadge: string;
@@ -87,6 +90,10 @@ export default function FounderQuestPage() {
     speedKmh: 76,
     altitudeM: 68,
     yawDeg: 0,
+    swinging: false,
+    parryWindowActive: false,
+    focusPct: 25,
+    heroHpPct: 100,
     waypoints: [] as ProjectedWaypoint[],
   });
 
@@ -460,6 +467,18 @@ export default function FounderQuestPage() {
     setTriggerAttackNonce((n) => n + 1);
   }, [campaignActive, campaignFinished, sfx]);
 
+  const fireParry = useCallback(() => {
+    if (!campaignActive || campaignFinished) return;
+    sfx.playParry();
+    setTriggerParryNonce((n) => n + 1);
+  }, [campaignActive, campaignFinished, sfx]);
+
+  const fireFinisher = useCallback(() => {
+    if (!campaignActive || campaignFinished) return;
+    sfx.playFinisher();
+    setTriggerFinisherNonce((n) => n + 1);
+  }, [campaignActive, campaignFinished, sfx]);
+
   const handleMissionEvent = useCallback(
     (ev: MissionProgressEvent) => {
       const m = SCIFI_MISSIONS[ev.missionIndex];
@@ -468,9 +487,16 @@ export default function FounderQuestPage() {
       setStageTotal(ev.stageTotal);
       setBossHpPct(ev.bossHpPct);
       setComboCount(ev.comboCount);
+      setTelemetry((prev) => ({
+        ...prev,
+        focusPct: ev.focusPct,
+        heroHpPct: ev.heroHpPct,
+      }));
 
       if (!ev.stageCompleted) {
-        sfx.playShatter();
+        if (ev.isFinisher) sfx.playFinisher();
+        else if (ev.isParryCounter) sfx.playParry();
+        else sfx.playShatter();
         return;
       }
 
@@ -528,6 +554,7 @@ export default function FounderQuestPage() {
         setActiveTab("world");
         setFreeRoam(false);
         setCampaignActive(false);
+        setSwingHoldActive(false);
         return;
       }
       const tag = (e.target as HTMLElement)?.tagName;
@@ -543,15 +570,31 @@ export default function FounderQuestPage() {
         firePulse();
         return;
       }
+      if ((e.key === "r" || e.key === "R") && campaignActive) {
+        e.preventDefault();
+        fireParry();
+        return;
+      }
+      if ((e.key === "x" || e.key === "X") && campaignActive) {
+        e.preventDefault();
+        fireFinisher();
+        return;
+      }
+      if ((e.key === "j" || e.key === "J") && freeRoam && !e.repeat) {
+        sfx.playWebShoot();
+        return;
+      }
       if (e.key === "v" || e.key === "V") {
         setActiveTab("world");
         setCampaignActive(false);
+        setSwingHoldActive(false);
         setFreeRoam((prev) => !prev);
         return;
       }
       if (e.key === "q" || e.key === "Q") {
         setFreeRoam(false);
         setCampaignActive(false);
+        setSwingHoldActive(false);
         setActiveTab((prev) => {
           const i = MODAL_CYCLE.indexOf(prev);
           return MODAL_CYCLE[(i - 1 + MODAL_CYCLE.length) % MODAL_CYCLE.length];
@@ -561,6 +604,7 @@ export default function FounderQuestPage() {
       if (e.key === "e" || e.key === "E") {
         setFreeRoam(false);
         setCampaignActive(false);
+        setSwingHoldActive(false);
         setActiveTab((prev) => {
           const i = MODAL_CYCLE.indexOf(prev);
           return MODAL_CYCLE[(i + 1) % MODAL_CYCLE.length];
@@ -580,7 +624,7 @@ export default function FounderQuestPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTab, campaignActive, firePulse, freeRoam, inspectId, jumpCheckpoint, toggleCampaign]);
+  }, [activeTab, campaignActive, fireFinisher, fireParry, firePulse, freeRoam, inspectId, jumpCheckpoint, sfx, toggleCampaign]);
 
   const displayedSubtitle = useMemo(() => {
     if (voice.isSpeaking && voice.activeSubtitle) return voice.activeSubtitle;
@@ -606,7 +650,7 @@ export default function FounderQuestPage() {
   const showWorld3 = activeFilter === "all" || activeFilter === "bosses" || activeFilter === "guilds";
 
   return (
-    <main className="relative">
+    <main className="relative overflow-x-clip">
       <SpatialLiquidScene
         theme={theme}
         activeWorld={activeWorld}
@@ -616,6 +660,9 @@ export default function FounderQuestPage() {
         activeMissionIdx={activeMissionIdx}
         flyRequestId={flyRequestId}
         triggerAttackNonce={triggerAttackNonce}
+        triggerParryNonce={triggerParryNonce}
+        triggerFinisherNonce={triggerFinisherNonce}
+        swingHoldActive={swingHoldActive}
         onClearFlyRequest={() => setFlyRequestId(null)}
         onTelemetry={setTelemetry}
         onMissionEvent={handleMissionEvent}
@@ -625,12 +672,23 @@ export default function FounderQuestPage() {
         freeRoam={freeRoam}
         campaignActive={campaignActive}
         activeMissionCodename={activeMission.codename}
+        swinging={telemetry.swinging}
+        parryWindowActive={telemetry.parryWindowActive}
+        focusPct={telemetry.focusPct}
         speedKmh={telemetry.speedKmh}
         waypoints={telemetry.waypoints}
         onLandAtDistrict={handleFastTravel}
         onFirePulse={firePulse}
+        onParry={fireParry}
+        onFinisher={fireFinisher}
+        onSwingStart={() => {
+          sfx.playWebShoot();
+          setSwingHoldActive(true);
+        }}
+        onSwingEnd={() => setSwingHoldActive(false)}
         onExitFreeRoam={() => {
           setCampaignActive(false);
+          setSwingHoldActive(false);
           setFreeRoam(false);
         }}
       />
@@ -642,6 +700,7 @@ export default function FounderQuestPage() {
         onToggleFreeRoam={() => {
           setActiveTab("world");
           setCampaignActive(false);
+          setSwingHoldActive(false);
           setFreeRoam((prev) => !prev);
         }}
         campaignActive={campaignActive}
@@ -651,12 +710,19 @@ export default function FounderQuestPage() {
         stageTotal={stageTotal}
         bossHpPct={bossHpPct}
         comboCount={comboCount}
+        focusPct={telemetry.focusPct}
+        heroHpPct={telemetry.heroHpPct}
+        parryWindowActive={telemetry.parryWindowActive}
+        swinging={telemetry.swinging}
         completedMissionsCount={completedMissions.size}
         campaignFinished={campaignFinished}
         typewriterFeed={typewriterFeed}
         onFirePulse={firePulse}
+        onParry={fireParry}
+        onFinisher={fireFinisher}
         onOpenChronicle={() => {
           setCampaignActive(false);
+          setSwingHoldActive(false);
           setFreeRoam(false);
           setActiveTab("chronicle");
         }}

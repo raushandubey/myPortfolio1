@@ -33,14 +33,14 @@ export function SpawnGlassHero({
   onEnterFreeRoam,
 }: SpawnGlassHeroProps) {
   return (
-    <section id="spawn" data-world="spawn" className="px-4 pt-28 pb-8 sm:px-6">
+    <section id="spawn" data-world="spawn" className="px-4 pt-20 pb-8 sm:px-6">
       <div className="mx-auto max-w-6xl">
         <motion.div
           initial={{ opacity: 0, y: 20, scale: 0.99 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
         >
-          <LiquidGlass tilt3D className="rounded-[32px] p-6 sm:p-9">
+          <LiquidGlass tilt3D className="rounded-[32px] p-5 sm:p-7">
             {/* OS Window Top Strip */}
             <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -138,7 +138,7 @@ export function SpawnGlassHero({
                   <img
                     src="/assets/Raushan Dubey.jpg"
                     alt="Raushan Dubey portrait"
-                    className="h-72 w-full object-cover object-center sm:h-80"
+                    className="h-60 w-full object-cover object-center sm:h-68"
                   />
                   <div className="apple-glass-pill absolute inset-x-3 bottom-3 flex items-center justify-between rounded-2xl px-3.5 py-2.5">
                     <div>

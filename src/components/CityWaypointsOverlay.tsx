@@ -1,6 +1,6 @@
 "use client";
 
-import { Coffee, Compass, Crosshair, Crown, MapPin, Navigation, Store, Wind, Zap } from "lucide-react";
+import { Coffee, Compass, Crosshair, Crown, Flame, MapPin, Navigation, ShieldAlert, Store, Wind, Zap } from "lucide-react";
 import type { ProjectedWaypoint } from "./SpatialLiquidScene";
 import type { VoiceTrackKey } from "@/data/portfolioData";
 
@@ -8,10 +8,17 @@ interface CityWaypointsOverlayProps {
   freeRoam: boolean;
   campaignActive?: boolean;
   activeMissionCodename?: string;
+  swinging?: boolean;
+  parryWindowActive?: boolean;
+  focusPct?: number;
   speedKmh: number;
   waypoints: ProjectedWaypoint[];
   onLandAtDistrict: (sectionId: string, trackKey: VoiceTrackKey) => void;
   onFirePulse?: () => void;
+  onParry?: () => void;
+  onFinisher?: () => void;
+  onSwingStart?: () => void;
+  onSwingEnd?: () => void;
   onExitFreeRoam: () => void;
 }
 
@@ -45,36 +52,46 @@ export function CityWaypointsOverlay({
   freeRoam,
   campaignActive = false,
   activeMissionCodename,
+  swinging = false,
+  parryWindowActive = false,
+  focusPct = 25,
   speedKmh,
   waypoints,
   onLandAtDistrict,
   onFirePulse,
+  onParry,
+  onFinisher,
+  onSwingStart,
+  onSwingEnd,
   onExitFreeRoam,
 }: CityWaypointsOverlayProps) {
   if (!freeRoam) return null;
 
-  const highSpeed = speedKmh > 130;
+  const highSpeed = speedKmh > 125 || swinging;
+  const finisherReady = focusPct >= 50;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
-      {/* Subtle Web-Wings Speedlines at High Velocity */}
+      {/* AAA High-Speed Slipstream Vignette */}
       {highSpeed && (
         <div
           aria-hidden="true"
           className="absolute inset-0 transition-opacity duration-300"
           style={{
-            background:
-              "radial-gradient(ellipse at center, transparent 54%, rgba(0, 216, 255, 0.14) 88%, rgba(255, 255, 255, 0.22) 100%)",
+            background: swinging
+              ? "radial-gradient(ellipse at center, transparent 52%, rgba(56, 189, 248, 0.16) 86%, rgba(255, 255, 255, 0.25) 100%)"
+              : "radial-gradient(ellipse at center, transparent 56%, rgba(0, 216, 255, 0.12) 90%)",
           }}
         />
       )}
 
-      {/* Projected 3D Rooftop District Waypoints & Live Campaign Combat Targets */}
+      {/* Projected 3D Rooftop District Pins & Live Villain Combat Lock-Ons */}
       {waypoints
         .filter((w) => w.visible)
         .map((wp) => {
           const st = COLOR_STYLES[wp.color];
           const isTarget = Boolean(campaignActive && wp.isMissionTarget);
+          const parrying = Boolean(wp.isParrying);
           return (
             <button
               key={wp.id}
@@ -82,7 +99,8 @@ export function CityWaypointsOverlay({
               data-hud-interactive="true"
               onClick={() => {
                 if (isTarget) {
-                  onFirePulse?.();
+                  if (parrying) onParry?.();
+                  else onFirePulse?.();
                 } else {
                   onLandAtDistrict(wp.sectionId, wp.trackKey);
                 }
@@ -93,10 +111,16 @@ export function CityWaypointsOverlay({
               <div className="flex flex-col items-center gap-1">
                 <div
                   className={`flex h-10 w-10 items-center justify-center rounded-xl border-2 bg-slate-950/85 backdrop-blur-md ${
-                    isTarget ? "animate-pulse border-rose-400 text-rose-300 shadow-[0_0_24px_rgba(244,63,94,0.8)]" : `${st.border} ${st.glow}`
+                    parrying
+                      ? "animate-ping border-amber-300 text-amber-300 shadow-[0_0_28px_#f43f5e]"
+                      : isTarget
+                        ? "animate-pulse border-rose-400 text-rose-300 shadow-[0_0_24px_rgba(244,63,94,0.85)]"
+                        : `${st.border} ${st.glow}`
                   }`}
                 >
-                  {isTarget ? (
+                  {parrying ? (
+                    <ShieldAlert className="h-5 w-5 text-rose-400" />
+                  ) : isTarget ? (
                     <Crosshair className="h-5 w-5" />
                   ) : wp.sectionId === "znow" ? (
                     <Coffee className="h-4 w-4" />
@@ -111,15 +135,23 @@ export function CityWaypointsOverlay({
                   )}
                 </div>
 
-                <div className="insomniac-frame rounded px-2.5 py-1 text-center shadow-xl">
+                <div
+                  className={`insomniac-frame rounded px-2.5 py-1 text-center shadow-xl ${
+                    parrying ? "!border-rose-400 bg-rose-950/90" : ""
+                  }`}
+                >
                   <div className="font-mono-tech flex items-center justify-center gap-1.5 text-[10px] font-extrabold text-white">
                     <span>{wp.title}</span>
-                    <span className={`rounded px-1 text-[9px] font-black ${isTarget ? "bg-rose-500 text-white" : st.badge}`}>
+                    <span
+                      className={`rounded px-1 text-[9px] font-black ${
+                        parrying || isTarget ? "bg-rose-500 text-white" : st.badge
+                      }`}
+                    >
                       {wp.distMeters}m
                     </span>
                   </div>
                   <p className="font-mono-tech text-[9px] font-semibold text-cyan-300 opacity-0 transition-opacity group-hover:opacity-100">
-                    {isTarget ? "CLICK OR [F] FIRE PULSE" : "CLICK TO ENTER MISSION"}
+                    {parrying ? "CLICK OR [R] PARRY!" : isTarget ? "CLICK OR [F] ZIP-STRIKE" : "CLICK TO ENTER DISTRICT"}
                   </p>
                 </div>
               </div>
@@ -127,11 +159,31 @@ export function CityWaypointsOverlay({
           );
         })}
 
-      {/* Spider-Man 2 Center Reticle */}
+      {/* Spider-Sense Parry Alert Banner */}
+      {campaignActive && parryWindowActive && (
+        <div className="pointer-events-auto fixed left-1/2 top-44 z-30 -translate-x-1/2">
+          <button
+            type="button"
+            id="hud-parry-alert-btn"
+            onClick={onParry}
+            className="font-mono-tech flex animate-bounce cursor-pointer items-center gap-2 rounded-full border-2 border-amber-300 bg-rose-600/95 px-4 py-1.5 text-xs font-black tracking-wider text-white shadow-[0_0_32px_#f43f5e]"
+          >
+            <ShieldAlert className="h-4 w-4 text-amber-300" /> [R] PARRY COUNTER NOW!
+          </button>
+        </div>
+      )}
+
+      {/* AAA Targeting Reticle */}
       <div
         aria-hidden="true"
         className={`absolute left-1/2 top-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full border shadow-[0_0_16px_rgba(0,216,255,0.3)] ${
-          campaignActive ? "border-amber-400/75" : "border-white/35"
+          parryWindowActive
+            ? "border-rose-400 scale-110"
+            : swinging
+              ? "border-cyan-300 scale-110"
+              : campaignActive
+                ? "border-amber-400/75"
+                : "border-white/35"
         }`}
       >
         <span
@@ -141,44 +193,109 @@ export function CityWaypointsOverlay({
         />
       </div>
 
-      {/* Bottom-Left Flight Controls Guide (Exact SM2 Context Keybinds style) */}
+      {/* Bottom-Left AAA Web-Swing + Combat Deck */}
       <div
         data-hud-interactive="true"
-        className="pointer-events-auto fixed bottom-24 left-3 z-30 flex max-w-[235px] flex-col gap-1.5 sm:bottom-28 sm:left-4 sm:max-w-[265px]"
+        className="pointer-events-auto fixed bottom-24 left-3 z-30 flex max-w-[265px] flex-col gap-1.5 sm:bottom-28 sm:left-4 sm:max-w-[290px]"
       >
         <div className="insomniac-frame insomniac-chamfer px-3.5 py-2.5 text-[11px] text-white">
-          <div className="font-mono-tech mb-1 flex items-center gap-2 text-[10px] font-extrabold text-amber-300">
-            <Wind className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">
-              {campaignActive ? activeMissionCodename || "CAMPAIGN GLIDE" : "FREE-ROAM GLIDE ACTIVE"}
+          <div className="font-mono-tech mb-1.5 flex items-center justify-between gap-2 text-[10px] font-extrabold text-amber-300">
+            <span className="flex items-center gap-1.5 truncate">
+              <Wind className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+              <span className="truncate">
+                {campaignActive ? activeMissionCodename || "SPIDER COMBAT" : "WEB-SWING ROAM"}
+              </span>
             </span>
+            {swinging && (
+              <span className="rounded bg-cyan-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
+                SWINGING
+              </span>
+            )}
           </div>
+
           <div className="font-mono-tech grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-200">
-            <span><kbd className="rounded bg-white/15 px-1">W A S D</kbd> Fly/Steer</span>
-            <span><kbd className="rounded bg-white/15 px-1">SHIFT</kbd> Boost</span>
-            <span><kbd className="rounded bg-white/15 px-1">SPACE/C</kbd> Alt Up/Dn</span>
-            <span>
-              <kbd className="rounded bg-white/15 px-1">{campaignActive ? "F / CLICK" : "DRAG"}</kbd>{" "}
-              {campaignActive ? "Web-Pulse" : "Look"}
-            </span>
+            <span><kbd className="rounded bg-white/15 px-1">W A S D</kbd> Move / Carve</span>
+            <span><kbd className="rounded bg-white/15 px-1">J / RMB</kbd> Web-Swing</span>
+            <span><kbd className="rounded bg-white/15 px-1">F / CLICK</kbd> Zip-Strike</span>
+            <span><kbd className="rounded bg-white/15 px-1">R / X</kbd> Parry / Finish</span>
           </div>
-          {campaignActive && onFirePulse && (
+
+          {/* Interactive Holdable Web-Swing & Combat Action Buttons */}
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
             <button
               type="button"
-              id="hud-fire-pulse-btn"
-              onClick={onFirePulse}
-              className="font-mono-tech mt-2 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 py-1.5 text-[10px] font-black text-slate-950 shadow-[0_0_18px_rgba(245,158,11,0.5)] transition-transform hover:scale-[1.02]"
+              id="hud-swing-btn"
+              onPointerDown={onSwingStart}
+              onPointerUp={onSwingEnd}
+              onPointerLeave={onSwingEnd}
+              className={`font-mono-tech flex cursor-pointer items-center justify-center gap-1 rounded py-1.5 text-[10px] font-black transition-all ${
+                swinging
+                  ? "bg-cyan-300 text-slate-950 shadow-[0_0_16px_#38bdf8]"
+                  : "border border-cyan-400/60 bg-cyan-400/20 text-cyan-200 hover:bg-cyan-400/35"
+              }`}
             >
-              <Zap className="h-3.5 w-3.5 fill-current" /> [F] FIRE WEB-PULSE
+              <Wind className="h-3 w-3" /> HOLD [J] SWING
+            </button>
+
+            {campaignActive ? (
+              <button
+                type="button"
+                id="hud-fire-pulse-btn"
+                onClick={onFirePulse}
+                className="font-mono-tech flex cursor-pointer items-center justify-center gap-1 rounded bg-gradient-to-r from-amber-400 to-rose-500 py-1.5 text-[10px] font-black text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.45)]"
+              >
+                <Zap className="h-3 w-3 fill-current" /> [F] STRIKE
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onExitFreeRoam}
+                className="font-mono-tech flex cursor-pointer items-center justify-center gap-1 rounded bg-cyan-400 py-1.5 text-[10px] font-black text-slate-950"
+              >
+                <Navigation className="h-3 w-3" /> [V] STORY
+              </button>
+            )}
+          </div>
+
+          {campaignActive && (
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                id="hud-parry-btn"
+                onClick={onParry}
+                className={`font-mono-tech flex cursor-pointer items-center justify-center gap-1 rounded py-1 text-[10px] font-black transition-all ${
+                  parryWindowActive
+                    ? "animate-pulse bg-rose-500 text-white shadow-[0_0_18px_#f43f5e]"
+                    : "border border-white/25 bg-white/10 text-slate-200 hover:bg-white/20"
+                }`}
+              >
+                <ShieldAlert className="h-3 w-3" /> [R] PARRY
+              </button>
+
+              <button
+                type="button"
+                id="hud-finisher-btn"
+                onClick={onFinisher}
+                className={`font-mono-tech flex cursor-pointer items-center justify-center gap-1 rounded py-1 text-[10px] font-black transition-all ${
+                  finisherReady
+                    ? "bg-gradient-to-r from-yellow-300 to-amber-500 text-slate-950 shadow-[0_0_16px_#fbbf24]"
+                    : "border border-amber-400/35 bg-amber-400/10 text-amber-200/80"
+                }`}
+              >
+                <Flame className="h-3 w-3" /> [X] FINISH
+              </button>
+            </div>
+          )}
+
+          {campaignActive && (
+            <button
+              type="button"
+              onClick={onExitFreeRoam}
+              className="font-mono-tech mt-1.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded border border-cyan-400/50 bg-cyan-400/15 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-400/30"
+            >
+              <Navigation className="h-3 w-3" /> [V] RETURN TO STORY MODE
             </button>
           )}
-          <button
-            type="button"
-            onClick={onExitFreeRoam}
-            className="font-mono-tech mt-1.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded bg-cyan-400 py-1 text-[10px] font-black text-slate-950"
-          >
-            <Navigation className="h-3 w-3" /> [V] RETURN TO STORY MODE
-          </button>
         </div>
       </div>
     </div>

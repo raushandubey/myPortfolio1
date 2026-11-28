@@ -92,10 +92,16 @@ interface InsomniacHudProps {
   stageTotal: number;
   bossHpPct: number;
   comboCount: number;
+  focusPct: number;
+  heroHpPct: number;
+  parryWindowActive: boolean;
+  swinging: boolean;
   completedMissionsCount: number;
   campaignFinished: boolean;
   typewriterFeed: { title: string; text: string; eraBadge: string } | null;
   onFirePulse: () => void;
+  onParry: () => void;
+  onFinisher: () => void;
   onOpenChronicle: () => void;
   theme: "light" | "dark";
   onToggleTheme: () => void;
@@ -130,10 +136,16 @@ export function InsomniacHud({
   stageTotal,
   bossHpPct,
   comboCount,
+  focusPct,
+  heroHpPct,
+  parryWindowActive,
+  swinging,
   completedMissionsCount,
   campaignFinished,
   typewriterFeed,
   onFirePulse,
+  onParry,
+  onFinisher,
   onOpenChronicle,
   theme,
   onToggleTheme,
@@ -339,17 +351,25 @@ export function InsomniacHud({
       {/* IN-WORLD TELEMETRY WIDGETS (Top Corners + Celebration Toast + Bottom HUD Corners) */}
       {activeTab === "world" && (
         <>
-          {/* Top-Left Player Status Gauge + Live Speed/Alt */}
+          {/* Top-Left Player Suit HP + Live Speed/Combo */}
           <div className="pointer-events-none fixed left-3 top-14 z-30 hidden w-64 md:block">
             <div className="insomniac-frame px-3.5 py-2 [clip-path:polygon(0_0,100%_0,calc(100%-12px)_100%,0_100%)]">
               <div className="mb-1 flex items-center justify-between text-[10px] font-extrabold tracking-wider">
-                <span className="font-mono-tech text-cyan-400">{district.name}</span>
-                <span className="font-mono-tech text-white">{speedKmh} KM/H</span>
+                <span className="font-mono-tech text-cyan-400">
+                  {campaignActive ? `SUIT HP ${heroHpPct}%` : district.name}
+                </span>
+                <span className="font-mono-tech text-white">
+                  {swinging ? `SWING · ${speedKmh} KM/H` : `${speedKmh} KM/H`}
+                </span>
               </div>
               <div className="h-2 w-full overflow-hidden bg-slate-950/60">
                 <div
-                  className="h-full bg-gradient-to-r from-cyan-400 to-sky-300 shadow-[0_0_10px_#00d8ff] transition-all duration-300"
-                  style={{ width: `${Math.max(8, pct)}%` }}
+                  className={`h-full transition-all duration-300 ${
+                    campaignActive && heroHpPct < 45
+                      ? "bg-gradient-to-r from-rose-500 to-amber-400 shadow-[0_0_10px_#f43f5e]"
+                      : "bg-gradient-to-r from-cyan-400 to-sky-300 shadow-[0_0_10px_#00d8ff]"
+                  }`}
+                  style={{ width: `${Math.max(8, campaignActive ? heroHpPct : pct)}%` }}
                 />
               </div>
             </div>
@@ -362,41 +382,49 @@ export function InsomniacHud({
             )}
           </div>
 
-          {/* Insomniac Top-Center Boss Health Bar (Stage 4 Znow Boss) & Celebrations */}
-          {campaignActive && activeMissionIdx === 3 && !campaignFinished && (
-            <div className="pointer-events-none fixed left-1/2 top-14 z-30 w-[min(92vw,440px)] -translate-x-1/2">
-              <div className="insomniac-frame insomniac-chamfer border-rose-500/75 px-4 py-2 shadow-[0_0_28px_rgba(244,63,94,0.4)]">
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="font-mono-tech truncate text-[10px] font-extrabold tracking-wider text-rose-300 uppercase">
-                    THE 40-MIN COLD-LAG MONOPOLY
-                  </span>
-                  <span className="font-mono-tech shrink-0 text-[10px] font-black text-amber-300">
-                    {bossHpPct}% HP
-                  </span>
-                </div>
-                <div className="grid h-2.5 grid-cols-4 gap-1 bg-slate-950/80 p-0.5">
-                  {[25, 50, 75, 100].map((threshold, idx) => {
-                    const segStart = idx * 25;
-                    const filled = bossHpPct > segStart;
-                    return (
-                      <div key={threshold} className="h-full overflow-hidden bg-white/10">
-                        <div
-                          className={`h-full transition-all duration-300 ${
-                            filled ? "bg-gradient-to-r from-rose-500 to-amber-400 shadow-[0_0_10px_#f43f5e]" : "w-0"
-                          }`}
-                          style={{
-                            width: filled
-                              ? `${Math.min(100, ((bossHpPct - segStart) / 25) * 100)}%`
-                              : "0%",
-                          }}
-                        />
-                      </div>
-                    );
-                  })}
+          {/* Insomniac Top-Center Boss Health Bar (Stage 3 Mini-Boss Phantom OR Stage 4 Monopoly Titan) */}
+          {campaignActive && (activeMissionIdx === 2 || activeMissionIdx === 3) && !campaignFinished && (() => {
+            const hpPct =
+              activeMissionIdx === 3
+                ? bossHpPct
+                : Math.max(0, Math.round(((stageTotal - stageCleared) / Math.max(stageTotal, 1)) * 100));
+            const bossTitle =
+              activeMissionIdx === 3 ? "THE 40-MIN COLD-LAG MONOPOLY TITAN" : "N+1 LATENCY PHANTOM (MINI-BOSS)";
+            return (
+              <div className="pointer-events-none fixed left-1/2 top-14 z-30 w-[min(92vw,450px)] -translate-x-1/2">
+                <div className="insomniac-frame insomniac-chamfer border-rose-500/75 px-4 py-2 shadow-[0_0_28px_rgba(244,63,94,0.45)]">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="font-mono-tech truncate text-[10px] font-extrabold tracking-wider text-rose-300 uppercase">
+                      {bossTitle}
+                    </span>
+                    <span className="font-mono-tech shrink-0 text-[10px] font-black text-amber-300">
+                      {hpPct}% HP
+                    </span>
+                  </div>
+                  <div className="grid h-2.5 grid-cols-4 gap-1 bg-slate-950/80 p-0.5">
+                    {[25, 50, 75, 100].map((threshold, idx) => {
+                      const segStart = idx * 25;
+                      const filled = hpPct > segStart;
+                      return (
+                        <div key={threshold} className="h-full overflow-hidden bg-white/10">
+                          <div
+                            className={`h-full transition-all duration-300 ${
+                              filled ? "bg-gradient-to-r from-rose-500 to-amber-400 shadow-[0_0_10px_#f43f5e]" : "w-0"
+                            }`}
+                            style={{
+                              width: filled
+                                ? `${Math.min(100, ((hpPct - segStart) / 25) * 100)}%`
+                                : "0%",
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Top-Center Spider-Man 2 District & Mission Celebration Banner */}
           <AnimatePresence>
@@ -426,22 +454,35 @@ export function InsomniacHud({
             )}
           </AnimatePresence>
 
-          {/* Top-Right Compact Two-Line Objective Tracker + Active Campaign VEGA Comms */}
+          {/* Top-Right Focus Finisher / Objective Meter + Active Campaign VEGA Comms */}
           <div className="pointer-events-none fixed right-3 top-14 z-30 hidden w-72 flex-col items-end gap-2 md:flex">
             <div className="insomniac-frame w-64 px-3.5 py-2 text-right [clip-path:polygon(12px_0,100%_0,100%_100%,0_100%)]">
               <div className="mb-1 flex items-center justify-between text-[10px] font-extrabold tracking-wider">
-                <span className="font-mono-tech text-amber-400">ALT {altitudeM}M</span>
-                <span className="font-mono-tech text-cyan-300">{pct}% SYNC</span>
+                <span className="font-mono-tech text-amber-400">
+                  {campaignActive ? `FOCUS ${focusPct}%` : `ALT ${altitudeM}M`}
+                </span>
+                <span className="font-mono-tech text-cyan-300">
+                  {campaignActive
+                    ? focusPct >= 50
+                      ? "FINISHER [X] READY"
+                      : parryWindowActive
+                        ? "PARRY WINDOW [R]"
+                        : `ALT ${altitudeM}M`
+                    : `${pct}% SYNC`}
+                </span>
               </div>
               <div className="grid grid-cols-6 gap-1">
-                {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <div
-                    key={i}
-                    className={`h-2 ${
-                      pct >= i * 16 ? "bg-gradient-to-r from-amber-400 to-orange-500 shadow-[0_0_8px_#f59e0b]" : "bg-slate-900/50"
-                    }`}
-                  />
-                ))}
+                {[0, 1, 2, 3, 4, 5].map((i) => {
+                  const val = campaignActive ? focusPct : pct;
+                  return (
+                    <div
+                      key={i}
+                      className={`h-2 ${
+                        val >= i * 16 ? "bg-gradient-to-r from-amber-400 to-orange-500 shadow-[0_0_8px_#f59e0b]" : "bg-slate-900/50"
+                      }`}
+                    />
+                  );
+                })}
               </div>
             </div>
 
@@ -472,17 +513,39 @@ export function InsomniacHud({
                       : activeMission.missionObjective}
                   </p>
                   {!campaignFinished ? (
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <span className="font-mono-tech text-[10px] font-bold text-amber-300">
-                        TARGETS {stageCleared}/{stageTotal}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={onFirePulse}
-                        className="font-mono-tech flex cursor-pointer items-center gap-1 rounded bg-gradient-to-r from-amber-400 to-rose-500 px-2.5 py-1 text-[10px] font-black text-slate-950"
-                      >
-                        <Zap className="h-3 w-3 fill-current" /> PULSE [F]
-                      </button>
+                    <div className="mt-2 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-tech text-[10px] font-bold text-amber-300">
+                          TARGETS {stageCleared}/{stageTotal}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={onFirePulse}
+                          className="font-mono-tech flex cursor-pointer items-center gap-1 rounded bg-gradient-to-r from-amber-400 to-rose-500 px-2.5 py-1 text-[10px] font-black text-slate-950"
+                        >
+                          <Zap className="h-3 w-3 fill-current" /> STRIKE [F]
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={onParry}
+                          className={`font-mono-tech cursor-pointer rounded py-1 text-[9px] font-black ${
+                            parryWindowActive
+                              ? "animate-pulse bg-rose-500 text-white"
+                              : "bg-white/10 text-slate-200 hover:bg-white/20"
+                          }`}
+                        >
+                          [R] PARRY
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onFinisher}
+                          className="font-mono-tech cursor-pointer rounded bg-amber-400/25 py-1 text-[9px] font-black text-amber-300 hover:bg-amber-400/40"
+                        >
+                          [X] FINISHER
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <button
