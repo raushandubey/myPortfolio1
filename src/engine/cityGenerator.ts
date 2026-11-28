@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
+import type { CityGlbPack } from "./glbAssets";
 import {
   createSkyscraperFacadePBR,
   createStorefrontStripTex,
@@ -29,6 +31,7 @@ export interface NeonBillboardSpec {
 export interface CityWorldAssets {
   anchors: WebAnchor[];
   buildings: BuildingBox[];
+  upgradeCityWithRealGlbs: (pack: CityGlbPack) => void;
   updateDynamicTraffic: (dt: number, elapsed: number, camPos: THREE.Vector3) => void;
   dispose: () => void;
 }
@@ -291,13 +294,14 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
   const bridgeDeckMat = new THREE.MeshPhysicalMaterial({
     map: asphaltReal.map,
     normalMap: asphaltReal.normalMap,
-    normalScale: new THREE.Vector2(1.0, 1.0),
+    normalScale: new THREE.Vector2(1.1, 1.1),
     roughnessMap: asphaltReal.roughnessMap,
-    roughness: 0.36,
-    metalness: 0.14,
-    clearcoat: 0.72,
-    clearcoatRoughness: 0.14,
-    color: 0x94a3b8,
+    roughness: 0.65,
+    metalness: 0.08,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.25,
+    envMapIntensity: 0.65,
+    color: 0x475569,
   });
   const bridgeDeckGeo = new THREE.BoxGeometry(47, 1.5, 14.5);
   const barrierGeo = new THREE.BoxGeometry(47, 1.0, 0.55);
@@ -334,7 +338,7 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
     scene.add(deck, barF, barB);
     buildings.push({ minX: -23.5, maxX: 23.5, minZ: bz - 7.25, maxZ: bz + 7.25, height: 7.0 });
 
-    [-11.5, 11.5].forEach((px) => {
+    [-15.5, 15.5].forEach((px) => {
       const pier = new THREE.Mesh(pierGeo, concreteMat);
       pier.position.set(px, 2, bz);
       scene.add(pier);
@@ -345,7 +349,7 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
         pylon.castShadow = true;
         scene.add(pylon);
 
-        [-9.5, -5.5, 5.5, 9.5].forEach((spanOffset) => {
+        [-7.5, -4, 4, 7.5].forEach((spanOffset) => {
           _cStart.set(px, 34, bz + pzOffset);
           _cEnd.set(px + spanOffset, 7.1, bz + pzOffset);
           _cDir.subVectors(_cEnd, _cStart);
@@ -837,12 +841,136 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
     [0.78, -1.15],
   ];
 
+  // Real Hero Supercars (ferrari.glb) & Real Walking Humans (readyplayer.me.glb)
+  interface GlbFerrariUnit {
+    mesh: THREE.Object3D;
+    wheels: THREE.Object3D[];
+    laneX: number;
+    z: number;
+    dir: number;
+    speed: number;
+  }
+  interface GlbPedestrianUnit {
+    mesh: THREE.Object3D;
+    mixer: THREE.AnimationMixer;
+    x: number;
+    z: number;
+    dir: number;
+    speed: number;
+  }
+  const heroCars: GlbFerrariUnit[] = [];
+  const pedestrians: GlbPedestrianUnit[] = [];
+
+  const upgradeCityWithRealGlbs = (pack: CityGlbPack) => {
+    if (heroCars.length > 0) return;
+
+    const ferrariPaints = [0xdc2626, 0x0f172a, 0xe2e8f0, 0xf59e0b, 0x1d4ed8, 0x059669];
+    const heroLanes = [-19.4, -12.2, -5.2, 5.2, 12.2, 19.4];
+    const initialZs = [26, 8, -10, -34, -68, -112];
+
+    const detailMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.16 });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      metalness: 0.25,
+      roughness: 0.05,
+      transmission: 0.88,
+      transparent: true,
+    });
+    disposables.push(detailMat, glassMat);
+
+    for (let i = 0; i < 6; i++) {
+      const car = SkeletonUtils.clone(pack.ferrari.scene);
+      car.scale.setScalar(1.16);
+      const paintMat = new THREE.MeshPhysicalMaterial({
+        color: ferrariPaints[i % ferrariPaints.length],
+        metalness: 0.88,
+        roughness: 0.12,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+      });
+      disposables.push(paintMat);
+
+      car.traverse((child) => {
+        const m = child as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.castShadow = true;
+        if (m.name === "body") m.material = paintMat;
+        else if (m.name === "glass") m.material = glassMat;
+        else if (m.name === "trim" || m.name.startsWith("rim_")) m.material = detailMat;
+      });
+
+      const wheelsList: THREE.Object3D[] = [];
+      ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"].forEach((wn) => {
+        const wObj = car.getObjectByName(wn);
+        if (wObj) wheelsList.push(wObj);
+      });
+
+      const laneX = heroLanes[i % heroLanes.length];
+      const dir = laneX < 0 ? 1 : -1;
+      const z = initialZs[i];
+      car.position.set(laneX, 1.48, z);
+      // Ferrari natively faces -Z: rotate Math.PI when driving +Z (southbound)
+      car.rotation.y = dir > 0 ? Math.PI : 0;
+      scene.add(car);
+      heroCars.push({ mesh: car, wheels: wheelsList, laneX, z, dir, speed: 21 + (i % 3) * 4 });
+    }
+
+    // 10 Real Skinned Humans (ReadyPlayerMe.glb) walking Broadway granite sidewalks
+    const pedXSides = [-26.2, 26.2, -27.4, 27.4, -26.5, 26.5, -27.2, 27.2, -26.4, 26.4];
+    const pedZs = [34, 24, 10, -4, -22, -40, -64, -88, -118, -155];
+    for (let i = 0; i < pedXSides.length; i++) {
+      const hum = SkeletonUtils.clone(pack.human.scene);
+      hum.scale.setScalar(1.28);
+      hum.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.isMesh) {
+          m.castShadow = true;
+          m.frustumCulled = false;
+        }
+      });
+      const dir = i % 2 === 0 ? -1 : 1;
+      const x = pedXSides[i];
+      const z = pedZs[i];
+      hum.position.set(x, 1.54, z);
+      hum.rotation.y = dir > 0 ? 0 : Math.PI;
+      scene.add(hum);
+
+      const mixer = new THREE.AnimationMixer(hum);
+      const clip = pack.humanWalkClip || pack.humanIdleClip;
+      if (clip) {
+        const action = mixer.clipAction(clip);
+        action.setEffectiveTimeScale(0.95 + (i % 3) * 0.14).play();
+      }
+      pedestrians.push({ mesh: hum, mixer, x, z, dir, speed: 1.7 + (i % 3) * 0.35 });
+    }
+  };
+
   const updateDynamicTraffic = (dt: number, elapsed: number, camPos: THREE.Vector3) => {
     trainZ -= 26 * dt;
     if (trainZ < -360) trainZ = 95;
     metroGroup.position.z = trainZ;
 
     beaconMat.color.setHex(Math.sin(elapsed * 4.5) > 0 ? 0xf43f5e : 0x450a0a);
+
+    for (let i = 0; i < heroCars.length; i++) {
+      const hc = heroCars[i];
+      hc.z += hc.dir * hc.speed * dt;
+      if (hc.z > 110) hc.z = -350;
+      if (hc.z < -350) hc.z = 110;
+      hc.mesh.position.z = hc.z;
+      for (let w = 0; w < hc.wheels.length; w++) {
+        hc.wheels[w].rotation.x -= (hc.speed * dt) / 0.358;
+      }
+    }
+
+    for (let i = 0; i < pedestrians.length; i++) {
+      const p = pedestrians[i];
+      p.mixer.update(dt);
+      p.z += p.dir * p.speed * dt;
+      if (p.z > 88) p.z = -310;
+      if (p.z < -310) p.z = 88;
+      p.mesh.position.z = p.z;
+    }
 
     for (let i = 0; i < vehicles.length; i++) {
       const v = vehicles[i];
@@ -955,5 +1083,5 @@ export function buildExpandedBengaluruCity(scene: THREE.Scene): CityWorldAssets 
     disposables.forEach((d) => d.dispose());
   };
 
-  return { anchors, buildings, updateDynamicTraffic, dispose };
+  return { anchors, buildings, upgradeCityWithRealGlbs, updateDynamicTraffic, dispose };
 }

@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
+import type { CityGlbPack } from "./glbAssets";
 import { createTacticalSuitPBR } from "./pbrMaterials";
 
 export interface ArticulatedHeroRig {
@@ -15,6 +17,22 @@ export interface ArticulatedHeroRig {
   rightHandTip: THREE.Object3D;
   symbioteTendrils: THREE.Group[];
   setSymbioteMode: (enabled: boolean) => void;
+  // Optional GLB Skinned Upgrade State
+  fallbackGroup: THREE.Group;
+  glbState?: {
+    root: THREE.Object3D;
+    mixer: THREE.AnimationMixer;
+    actions: Record<string, THREE.AnimationAction>;
+    currentClip: string;
+    rightArmBone?: THREE.Object3D;
+    leftArmBone?: THREE.Object3D;
+    spineBone?: THREE.Object3D;
+    tendrils: THREE.Group[];
+    eyeWhiteMat: THREE.MeshStandardMaterial;
+    emblemMat: THREE.MeshStandardMaterial;
+    armorMat: THREE.MeshPhysicalMaterial;
+    jointMat: THREE.MeshPhysicalMaterial;
+  };
 }
 
 export type VillainArchetype = "enforcer" | "electro" | "rhino" | "ock" | "goblin" | "kraven" | "venom";
@@ -31,11 +49,19 @@ export interface ArticulatedVillainRig {
   gliderWing?: THREE.Group;
   tentacles: THREE.Group[];
   coreMat: THREE.MeshStandardMaterial;
+  fallbackGroup: THREE.Group;
+  glbMixer?: THREE.AnimationMixer;
+  glbTentacles?: THREE.Group[];
 }
 
-/**
- * Helper to revolve an anatomical profile cleanly with smooth normals (zero ball-joint seams).
- */
+function findBone(root: THREE.Object3D, shortName: string): THREE.Object3D | undefined {
+  return (
+    root.getObjectByName(`mixamorig:${shortName}`) ||
+    root.getObjectByName(`mixamorig${shortName}`) ||
+    root.getObjectByName(shortName)
+  );
+}
+
 function latheFromProfile(profile: [number, number][], radialSegments = 18): THREE.LatheGeometry {
   const pts = profile.map(([r, y]) => new THREE.Vector2(r, y));
   const geo = new THREE.LatheGeometry(pts, radialSegments);
@@ -43,19 +69,16 @@ function latheFromProfile(profile: [number, number][], radialSegments = 18): THR
   return geo;
 }
 
-/**
- * Creates a crisp 3D beveled Spider Emblem for torso chest & back.
- */
-function create3DSpiderEmblem(scaleXZ: number): THREE.Group {
+function create3DSpiderEmblem(scaleXZ: number, mat?: THREE.Material): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.OctahedronGeometry(0.055 * scaleXZ, 1));
+  const body = new THREE.Mesh(new THREE.OctahedronGeometry(0.055 * scaleXZ, 1), mat);
   body.scale.set(0.7, 1.8, 0.35);
   g.add(body);
 
   const legGeo = new THREE.BoxGeometry(0.14 * scaleXZ, 0.015 * scaleXZ, 0.018 * scaleXZ);
   [-1, 1].forEach((side) => {
     for (let i = 0; i < 4; i++) {
-      const leg = new THREE.Mesh(legGeo);
+      const leg = new THREE.Mesh(legGeo, mat);
       const yOff = (1.5 - i) * 0.025 * scaleXZ;
       leg.position.set(side * 0.072 * scaleXZ, yOff, 0);
       leg.rotation.z = side * (i < 2 ? 0.52 - i * 0.14 : -0.45 - (i - 2) * 0.16);
@@ -89,14 +112,16 @@ function buildCurvedTendril(
 }
 
 /**
- * Builds an anatomical V-tapered Lathe Spider-Man 3D hero with matte-satin woven carbon-kevlar PBR,
- * contoured human jaw/brow mask, raised 3D emblems, tapered seamless limbs & Symbiote suit swap.
+ * Builds instant procedural Spider-Man fallback rig while Xbot.glb loads asynchronously (<100ms local).
  */
 export function createSpiderHeroRig(): ArticulatedHeroRig {
   const root = new THREE.Group();
+  const fallbackGroup = new THREE.Group();
+  root.add(fallbackGroup);
+
   const hips = new THREE.Group();
   hips.position.y = 0.98;
-  root.add(hips);
+  fallbackGroup.add(hips);
 
   const classicPBR = createTacticalSuitPBR("classic");
   const symbiotePBR = createTacticalSuitPBR("symbiote");
@@ -116,7 +141,6 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
     sheenRoughness: 0.46,
     sheenColor: new THREE.Color(0xfca5a5),
     clearcoat: 0.08,
-    clearcoatRoughness: 0.55,
   });
 
   const secondaryMat = new THREE.MeshPhysicalMaterial({
@@ -127,15 +151,9 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
     roughness: 0.62,
     sheen: 0.72,
     sheenRoughness: 0.52,
-    clearcoat: 0.06,
   });
 
-  const emblemMat = new THREE.MeshStandardMaterial({
-    color: 0x05070c,
-    roughness: 0.35,
-    metalness: 0.45,
-  });
-
+  const emblemMat = new THREE.MeshStandardMaterial({ color: 0x05070c, roughness: 0.35, metalness: 0.45 });
   const eyeWhiteMat = new THREE.MeshStandardMaterial({
     color: 0xf8fafc,
     emissive: 0xe2e8f0,
@@ -159,7 +177,6 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
     roughness: 0.16,
   });
 
-  // Sculpted Iliac Pelvis seamlessly flaring into waist
   const pelvis = new THREE.Mesh(
     latheFromProfile([
       [0.01, -0.14],
@@ -170,49 +187,34 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
     secondaryMat
   );
   pelvis.scale.set(1.12, 1, 0.72);
-  pelvis.castShadow = true;
   hips.add(pelvis);
 
   const torso = new THREE.Group();
   torso.position.y = 0.08;
   hips.add(torso);
 
-  // V-Tapered Athletic Torso (waist -> abs -> wide sculpted pecs/lats -> trapezius neck base)
-  const torsoGeo = latheFromProfile([
-    [0.162, 0.0],
-    [0.172, 0.18],
-    [0.215, 0.34],
-    [0.278, 0.52],
-    [0.255, 0.64],
-    [0.115, 0.72],
-    [0.088, 0.84],
-  ]);
-  const torsoMesh = new THREE.Mesh(torsoGeo, mainSuitMat);
+  const torsoMesh = new THREE.Mesh(
+    latheFromProfile([
+      [0.162, 0.0],
+      [0.172, 0.18],
+      [0.215, 0.34],
+      [0.278, 0.52],
+      [0.255, 0.64],
+      [0.115, 0.72],
+      [0.088, 0.84],
+    ]),
+    mainSuitMat
+  );
   torsoMesh.scale.set(1.12, 1, 0.68);
   torsoMesh.castShadow = true;
   torso.add(torsoMesh);
 
-  // Raised 3D Front & Back Spider Emblems
-  const frontEmblem = create3DSpiderEmblem(1.35);
-  frontEmblem.traverse((c) => {
-    if ((c as THREE.Mesh).isMesh) (c as THREE.Mesh).material = emblemMat;
-  });
-  frontEmblem.position.set(0, 0.48, -0.195);
-
-  const backEmblem = create3DSpiderEmblem(1.55);
-  backEmblem.traverse((c) => {
-    if ((c as THREE.Mesh).isMesh) (c as THREE.Mesh).material = emblemMat;
-  });
-  backEmblem.position.set(0, 0.47, 0.195);
-  torso.add(frontEmblem, backEmblem);
-
-  // Contoured Craniofacial Masked Skull (sculpted jaw, cheekbones & crown - NOT a plain round sphere!)
   const head = new THREE.Group();
   head.position.set(0, 0.78, 0);
   torso.add(head);
 
-  const skullGeo = latheFromProfile(
-    [
+  const cranium = new THREE.Mesh(
+    latheFromProfile([
       [0.01, -0.01],
       [0.095, 0.03],
       [0.135, 0.11],
@@ -220,94 +222,45 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
       [0.145, 0.29],
       [0.09, 0.35],
       [0.0, 0.37],
-    ],
-    20
+    ]),
+    mainSuitMat
   );
-  const cranium = new THREE.Mesh(skullGeo, mainSuitMat);
   cranium.scale.set(0.86, 1.0, 1.04);
-  cranium.castShadow = true;
   head.add(cranium);
 
-  // Flush Contoured Expressive Mask Eyes
-  [-1, 1].forEach((side) => {
-    const eyeGroup = new THREE.Group();
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.044, 0.016), eyeRimMat);
-    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.028, 0.018), eyeWhiteMat);
-    lens.position.z = -0.004;
-    eyeGroup.add(frame, lens);
-    eyeGroup.position.set(side * 0.056, 0.195, -0.142);
-    eyeGroup.rotation.z = side * 0.34;
-    eyeGroup.rotation.y = side * -0.26;
-    head.add(eyeGroup);
-  });
-
-  // Seamless Tapered Athletic Arms (deltoid shoulder -> bicep -> forearm -> cuff -> closed gauntlet)
-  const armGeo = latheFromProfile(
-    [
-      [0.048, -0.74], // closed glove tip
-      [0.058, -0.64], // wrist cuff
-      [0.072, -0.44], // forearm flexors
-      [0.064, -0.34], // elbow
-      [0.084, -0.16], // bicep peak
-      [0.105, -0.01], // rounded deltoid rooted inside torso traps
-      [0.02, 0.06],
-    ],
-    14
-  );
-
+  const armGeo = latheFromProfile([
+    [0.048, -0.74],
+    [0.058, -0.64],
+    [0.072, -0.44],
+    [0.084, -0.16],
+    [0.105, -0.01],
+    [0.02, 0.06],
+  ]);
   const makeArm = () => {
     const g = new THREE.Group();
-    const upperMesh = new THREE.Mesh(armGeo, mainSuitMat);
-    upperMesh.castShadow = true;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.076, 0.045, 12), eyeRimMat);
-    band.position.y = -0.62;
-    g.add(upperMesh, band);
+    g.add(new THREE.Mesh(armGeo, mainSuitMat));
     return g;
   };
-
   const leftArm = makeArm();
   leftArm.position.set(-0.285, 0.57, 0);
-  leftArm.rotation.z = -0.14;
   const rightArm = makeArm();
   rightArm.position.set(0.285, 0.57, 0);
-  rightArm.rotation.z = 0.14;
   const rightHandTip = new THREE.Object3D();
   rightHandTip.position.set(0, -0.72, 0);
   rightArm.add(rightHandTip);
   torso.add(leftArm, rightArm);
 
-  // Seamless Sculpted Quadricep -> Calf -> Tactical Boot Legs
-  const thighGeo = latheFromProfile(
-    [
-      [0.074, -0.46], // knee
-      [0.105, -0.22], // sculpted quadricep sweep
-      [0.118, -0.04], // hip socket cleanly inside pelvis
-      [0.02, 0.04],
-    ],
-    14
-  );
-  const calfGeo = latheFromProfile(
-    [
-      [0.056, -0.92], // ankle
-      [0.082, -0.68], // athletic gastrocnemius calf
-      [0.072, -0.46], // knee overlap
-    ],
-    14
-  );
-
+  const legGeo = latheFromProfile([
+    [0.056, -0.92],
+    [0.082, -0.68],
+    [0.105, -0.22],
+    [0.118, -0.04],
+  ]);
   const makeLeg = () => {
     const g = new THREE.Group();
-    const thigh = new THREE.Mesh(thighGeo, secondaryMat);
-    thigh.castShadow = true;
-    const calf = new THREE.Mesh(calfGeo, mainSuitMat);
-    calf.castShadow = true;
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.085, 0.21), mainSuitMat);
-    boot.position.set(0, -0.94, -0.045);
-    boot.castShadow = true;
-    g.add(thigh, calf, boot);
+    g.add(new THREE.Mesh(legGeo, secondaryMat));
     return g;
   };
-
   const leftLeg = makeLeg();
   leftLeg.position.set(-0.115, 0.01, 0);
   const rightLeg = makeLeg();
@@ -327,7 +280,6 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
   wingLeft.position.set(-0.24, 0.1, 0);
   torso.add(wingLeft, wingRight);
 
-  // Organic Sinuous Symbiote Suit Back Tendrils curling up behind shoulders
   const symbioteTendrils: THREE.Group[] = [];
   for (let i = 0; i < 4; i++) {
     const dir = i % 2 === 0 ? -1 : 1;
@@ -348,32 +300,9 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
     symbioteTendrils.push(tg);
   }
 
-  root.scale.setScalar(1.38);
+  root.scale.setScalar(1.42);
 
-  const setSymbioteMode = (enabled: boolean) => {
-    mainSuitMat.map = enabled ? symbiotePBR.map : classicPBR.map;
-    mainSuitMat.normalMap = enabled ? symbiotePBR.normalMap : classicPBR.normalMap;
-    mainSuitMat.roughness = enabled ? 0.24 : 0.58;
-    mainSuitMat.clearcoat = enabled ? 0.78 : 0.08;
-    mainSuitMat.sheen = enabled ? 0.25 : 0.85;
-    mainSuitMat.needsUpdate = true;
-
-    secondaryMat.color.setHex(enabled ? 0x07080d : 0x172554);
-    secondaryMat.normalMap = enabled ? symbiotePBR.normalMap : classicPBR.normalMap;
-    secondaryMat.roughness = enabled ? 0.24 : 0.62;
-    secondaryMat.clearcoat = enabled ? 0.75 : 0.06;
-
-    emblemMat.color.setHex(enabled ? 0xf8fafc : 0x05070c);
-    emblemMat.emissive.setHex(enabled ? 0xdbeafe : 0x000000);
-    emblemMat.emissiveIntensity = enabled ? 0.35 : 0;
-
-    wingMat.emissive.setHex(enabled ? 0xa855f7 : 0x38bdf8);
-    symbioteTendrils.forEach((t) => {
-      t.visible = enabled;
-    });
-  };
-
-  return {
+  const rig: ArticulatedHeroRig = {
     root,
     hips,
     torso,
@@ -386,94 +315,300 @@ export function createSpiderHeroRig(): ArticulatedHeroRig {
     wingRight,
     rightHandTip,
     symbioteTendrils,
-    setSymbioteMode,
+    fallbackGroup,
+    setSymbioteMode: (enabled: boolean) => {
+      mainSuitMat.map = enabled ? symbiotePBR.map : classicPBR.map;
+      mainSuitMat.normalMap = enabled ? symbiotePBR.normalMap : classicPBR.normalMap;
+      mainSuitMat.roughness = enabled ? 0.24 : 0.58;
+      mainSuitMat.clearcoat = enabled ? 0.78 : 0.08;
+      mainSuitMat.needsUpdate = true;
+
+      secondaryMat.color.setHex(enabled ? 0x07080d : 0x172554);
+      secondaryMat.normalMap = enabled ? symbiotePBR.normalMap : classicPBR.normalMap;
+      wingMat.emissive.setHex(enabled ? 0xa855f7 : 0x38bdf8);
+
+      symbioteTendrils.forEach((t) => {
+        t.visible = enabled;
+      });
+
+      if (rig.glbState) {
+        const gs = rig.glbState;
+        gs.armorMat.map = enabled ? symbiotePBR.map : classicPBR.map;
+        gs.armorMat.normalMap = enabled ? symbiotePBR.normalMap : classicPBR.normalMap;
+        gs.armorMat.roughness = enabled ? 0.22 : 0.46;
+        gs.armorMat.clearcoat = enabled ? 0.92 : 0.18;
+        gs.armorMat.sheen = enabled ? 0.25 : 0.85;
+        gs.armorMat.needsUpdate = true;
+
+        gs.jointMat.color.setHex(enabled ? 0x05060a : 0x172554);
+        gs.jointMat.roughness = enabled ? 0.24 : 0.62;
+        gs.jointMat.needsUpdate = true;
+
+        gs.emblemMat.color.setHex(enabled ? 0xf8fafc : 0x05070c);
+        gs.emblemMat.emissive.setHex(enabled ? 0xdbeafe : 0x000000);
+        gs.emblemMat.emissiveIntensity = enabled ? 0.4 : 0;
+
+        gs.eyeWhiteMat.emissive.setHex(enabled ? 0xf8fafc : 0xe2e8f0);
+        gs.tendrils.forEach((t) => {
+          t.visible = enabled;
+        });
+      }
+    },
+  };
+
+  void eyeRimMat;
+  void emblemMat;
+
+  return rig;
+}
+
+/**
+ * Seamlessly swaps procedural fallback Hero onto the full-body rigged Xbot.glb human skeleton + mocap mixer.
+ */
+export function attachRealHeroGlb(rig: ArticulatedHeroRig, pack: CityGlbPack): void {
+  if (rig.glbState) return;
+
+  const model = SkeletonUtils.clone(pack.xbot.scene);
+  model.rotation.y = Math.PI; // Align +Z character nose to -Z travel vector!
+
+  const classicPBR = createTacticalSuitPBR("classic");
+  classicPBR.map.repeat.set(3, 3);
+  classicPBR.normalMap.repeat.set(5, 5);
+
+  const armorMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: classicPBR.map,
+    normalMap: classicPBR.normalMap,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    metalness: 0.1,
+    roughness: 0.46,
+    sheen: 0.85,
+    sheenRoughness: 0.45,
+    sheenColor: new THREE.Color(0xf87171),
+    clearcoat: 0.18,
+  });
+
+  const jointMat = new THREE.MeshPhysicalMaterial({
+    color: 0x172554,
+    normalMap: classicPBR.normalMap,
+    normalScale: new THREE.Vector2(1.0, 1.0),
+    metalness: 0.08,
+    roughness: 0.62,
+    sheen: 0.72,
+  });
+
+  const eyeWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0xe2e8f0,
+    emissiveIntensity: 0.65,
+    roughness: 0.12,
+  });
+  const eyeRimMat = new THREE.MeshStandardMaterial({ color: 0x05060a, roughness: 0.25 });
+  const emblemMat = new THREE.MeshStandardMaterial({ color: 0x05070c, roughness: 0.35, metalness: 0.4 });
+  const symTendrilMat = new THREE.MeshPhysicalMaterial({ color: 0x050508, clearcoat: 0.95, roughness: 0.12 });
+
+  model.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      const matName = (mesh.material as THREE.Material)?.name || "";
+      mesh.material = matName.includes("Joints") ? jointMat : armorMat;
+    }
+  });
+
+  // Attach Spider-Man Glowing Lenses onto real Xbot Eye Bones (Xbot armature units = cm -> 100 scale factor!)
+  const lEye = findBone(model, "LeftEye");
+  const rEye = findBone(model, "RightEye");
+  [
+    [lEye, 1],
+    [rEye, -1],
+  ].forEach(([bone, dir]) => {
+    if (!bone || typeof dir !== "number") return;
+    const g = new THREE.Group();
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.6, 2.0), eyeRimMat);
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.2, 2.2), eyeWhiteMat);
+    lens.position.z = 0.35;
+    g.add(frame, lens);
+    g.position.set(dir * 0.4, 0.2, 2.2);
+    g.rotation.z = dir * -0.26;
+    g.rotation.y = dir * 0.22;
+    (bone as THREE.Object3D).add(g);
+  });
+
+  // Attach 3D Spider Emblems + Symbiote Back Tendrils directly onto real Upper Spine Bone
+  const spine2 = findBone(model, "Spine2");
+  const tendrils: THREE.Group[] = [];
+  if (spine2) {
+    const frontEmblem = create3DSpiderEmblem(125, emblemMat);
+    frontEmblem.position.set(0, 7.5, 13.8);
+    const backEmblem = create3DSpiderEmblem(145, emblemMat);
+    backEmblem.position.set(0, 7.2, -13.2);
+    spine2.add(frontEmblem, backEmblem);
+
+    for (let i = 0; i < 4; i++) {
+      const dir = i % 2 === 0 ? -1 : 1;
+      const upper = i >= 2 ? 1 : 0;
+      const tg = buildCurvedTendril(
+        [
+          [0, 0, 0],
+          [dir * 16, 28 + upper * 15, -18],
+          [dir * 42, 62 + upper * 24, -28],
+          [dir * 28, 96 + upper * 18, -10],
+        ],
+        2.5,
+        symTendrilMat
+      );
+      tg.position.set(dir * (10 + upper * 7), 8 + upper * 6, -12);
+      tg.visible = false;
+      spine2.add(tg);
+      tendrils.push(tg);
+    }
+  }
+
+  // Anchor Silk Web Shoot Point straight onto real Right Hand Wrist Bone!
+  const rightHandBone = findBone(model, "RightHand");
+  if (rightHandBone) {
+    rig.rightHandTip.parent?.remove(rig.rightHandTip);
+    rig.rightHandTip.position.set(0, 4, 2);
+    rightHandBone.add(rig.rightHandTip);
+  }
+
+  const rightArmBone = findBone(model, "RightArm");
+  const leftArmBone = findBone(model, "LeftArm");
+  const spineBone = findBone(model, "Spine");
+
+  const mixer = new THREE.AnimationMixer(model);
+  const actions: Record<string, THREE.AnimationAction> = {};
+  for (const clip of pack.xbot.animations) {
+    actions[clip.name.toLowerCase()] = mixer.clipAction(clip);
+  }
+  const initialAction = actions["idle"];
+  if (initialAction) {
+    initialAction.play();
+  }
+
+  rig.fallbackGroup.visible = false;
+  rig.root.add(model);
+
+  rig.glbState = {
+    root: model,
+    mixer,
+    actions,
+    currentClip: "idle",
+    rightArmBone,
+    leftArmBone,
+    spineBone,
+    tendrils,
+    eyeWhiteMat,
+    emblemMat,
+    armorMat,
+    jointMat,
   };
 }
 
 /**
- * Updates procedural skeletal poses smoothly without GC.
+ * Updates motion-captured AnimationMixer & dynamic combat/web-swing IK offsets cleanly without GC.
  */
 export function animateHeroRig(
   rig: ArticulatedHeroRig,
   mode: "swing" | "glide" | "strike" | "sprint" | "idle",
   phase: number,
-  wingDeploy: number
+  wingDeploy: number,
+  dt = 0.016
 ): void {
   const s = Math.sin(phase * 11);
+
+  if (rig.glbState) {
+    const gs = rig.glbState;
+    const targetClip =
+      mode === "sprint" || mode === "strike"
+        ? "run"
+        : mode === "swing" || mode === "glide"
+          ? "sneak_pose"
+          : "idle";
+
+    if (targetClip !== gs.currentClip && gs.actions[targetClip]) {
+      const prev = gs.actions[gs.currentClip];
+      const next = gs.actions[targetClip];
+      next.reset().setEffectiveTimeScale(mode === "strike" ? 1.45 : 1.0).setEffectiveWeight(1).play();
+      if (prev) prev.crossFadeTo(next, 0.18, true);
+      gs.currentClip = targetClip;
+    }
+
+    gs.mixer.update(dt);
+
+    // Expressive Spider-Man bone overlays layered after mocap evaluation
+    if (mode === "swing" && gs.rightArmBone && gs.leftArmBone) {
+      gs.rightArmBone.rotation.x -= 1.65;
+      gs.leftArmBone.rotation.x += 0.45;
+    } else if (mode === "glide" && gs.rightArmBone && gs.leftArmBone && gs.spineBone) {
+      gs.spineBone.rotation.x += 0.55;
+      gs.rightArmBone.rotation.z -= 0.7;
+      gs.leftArmBone.rotation.z += 0.7;
+    } else if (mode === "strike" && gs.rightArmBone) {
+      gs.rightArmBone.rotation.x -= 1.15;
+    }
+
+    gs.tendrils.forEach((t, idx) => {
+      if (!t.visible) return;
+      t.rotation.x = 0.16 + Math.sin(phase * 7 + idx) * 0.22;
+      t.rotation.z = Math.cos(phase * 6 + idx) * 0.18;
+    });
+    return;
+  }
+
+  // Fallback Pose during initial <100ms GLB load
   const wingScale = Math.max(0.05, wingDeploy);
   rig.wingRight.scale.set(wingScale, wingScale, 1);
   rig.wingLeft.scale.set(-wingScale, wingScale, 1);
   rig.wingRight.visible = wingDeploy > 0.08;
   rig.wingLeft.visible = wingDeploy > 0.08;
 
-  rig.symbioteTendrils.forEach((t, idx) => {
-    if (!t.visible) return;
-    t.rotation.x = 0.18 + Math.sin(phase * 7 + idx) * 0.22;
-    t.rotation.z = Math.cos(phase * 6 + idx) * 0.18;
-  });
-
   if (mode === "swing") {
     rig.hips.rotation.x = 0.45;
     rig.torso.rotation.set(0.25, 0, 0);
     rig.rightArm.rotation.set(-2.65, 0, -0.14);
     rig.leftArm.rotation.set(0.85, 0, 0.45);
-    rig.rightLeg.rotation.set(-1.18, 0, -0.1);
-    rig.leftLeg.rotation.set(-0.62, 0, 0.1);
-    rig.head.rotation.x = -0.35;
   } else if (mode === "glide") {
     rig.hips.rotation.x = 1.18;
     rig.torso.rotation.set(0.22, 0, 0);
-    rig.rightArm.rotation.set(-0.35, 0, -1.28);
-    rig.leftArm.rotation.set(-0.35, 0, 1.28);
-    rig.rightLeg.rotation.set(0.16 + s * 0.06, 0, -0.14);
-    rig.leftLeg.rotation.set(0.16 - s * 0.06, 0, 0.14);
-    rig.head.rotation.x = -0.7;
-  } else if (mode === "strike") {
-    rig.hips.rotation.x = 0.24;
-    rig.torso.rotation.set(0.22, s * 0.55, 0);
-    rig.rightArm.rotation.set(-1.95, 0, -0.25);
-    rig.leftArm.rotation.set(0.65, 0, 0.42);
-    rig.rightLeg.rotation.set(-0.48, 0, 0);
-    rig.leftLeg.rotation.set(0.26, 0, 0);
-    rig.head.rotation.x = -0.14;
   } else if (mode === "sprint") {
     rig.hips.rotation.x = 0.22;
-    rig.torso.rotation.set(0.15, 0, 0);
     rig.rightArm.rotation.set(s * 0.95, 0, 0.16);
     rig.leftArm.rotation.set(-s * 0.95, 0, -0.16);
     rig.rightLeg.rotation.set(-s * 0.95, 0, 0);
     rig.leftLeg.rotation.set(s * 0.95, 0, 0);
-    rig.head.rotation.x = -0.12;
   } else {
     rig.hips.rotation.x = 0.04;
     rig.torso.rotation.set(0.06, 0, 0);
     rig.rightArm.rotation.set(0.12 + Math.sin(phase * 2) * 0.05, 0, 0.18);
     rig.leftArm.rotation.set(0.12 - Math.sin(phase * 2) * 0.05, 0, -0.18);
-    rig.rightLeg.rotation.set(-0.14, 0, 0.05);
-    rig.leftLeg.rotation.set(0.1, 0, -0.05);
-    rig.head.rotation.x = -0.04;
   }
 }
 
 /**
- * Builds sculpted Lathe/Tube PBR rigs for hulking Venom (roaring fanged beast + white chest spider + 6 tentacles),
- * Doc Octo-Arm, Electro, Iron Rhino, Sky Goblin, Kraven & Enforcers without exposed toy ball-joints.
+ * Builds Villain & Boss rigs cleanly with immediate procedural fallback + async upgrade to real Skinned GLBs!
  */
 export function createVillainRig(archetype: VillainArchetype): ArticulatedVillainRig {
   const root = new THREE.Group();
+  const fallbackGroup = new THREE.Group();
+  root.add(fallbackGroup);
+
   const tentacles: THREE.Group[] = [];
   const isVenom = archetype === "venom";
 
   const scale =
     isVenom
-      ? 3.3
+      ? 2.65
       : archetype === "rhino"
-        ? 2.65
+        ? 2.2
         : archetype === "ock" || archetype === "electro" || archetype === "goblin"
-          ? 2.25
+          ? 1.9
           : archetype === "kraven"
-            ? 2.1
-            : 1.58;
+            ? 1.85
+            : 1.5;
 
   const glowColor =
     isVenom
@@ -490,33 +625,10 @@ export function createVillainRig(archetype: VillainArchetype): ArticulatedVillai
                 ? 0xef4444
                 : 0xf43f5e;
 
-  const venomPBR = isVenom ? createTacticalSuitPBR("venom") : null;
-  if (venomPBR) {
-    venomPBR.map.repeat.set(3, 3);
-    venomPBR.normalMap.repeat.set(4, 4);
-  }
-
   const armorMat = new THREE.MeshPhysicalMaterial({
-    color: isVenom
-      ? 0xffffff
-      : archetype === "electro"
-        ? 0x0f172a
-        : archetype === "rhino"
-          ? 0x475569
-          : archetype === "ock"
-            ? 0x113621
-            : archetype === "goblin"
-              ? 0x3b0764
-              : archetype === "kraven"
-                ? 0x5c2d16
-                : 0x18181b,
-    map: venomPBR?.map || null,
-    normalMap: venomPBR?.normalMap || null,
-    normalScale: isVenom ? new THREE.Vector2(1.4, 1.4) : new THREE.Vector2(0, 0),
-    metalness: isVenom ? 0.18 : 0.65,
-    roughness: isVenom ? 0.18 : 0.34,
-    clearcoat: isVenom ? 0.92 : 0.45,
-    clearcoatRoughness: 0.1,
+    color: isVenom ? 0x07070c : 0x1e293b,
+    metalness: 0.5,
+    roughness: 0.35,
   });
 
   const coreMat = new THREE.MeshStandardMaterial({
@@ -528,174 +640,33 @@ export function createVillainRig(archetype: VillainArchetype): ArticulatedVillai
 
   const torso = new THREE.Group();
   torso.position.y = 1.02;
-  root.add(torso);
+  fallbackGroup.add(torso);
 
-  // Sculpted Monstrous / Armored Lathe V-Tapered Torso (zero boxy gap)
-  const widthMul = isVenom || archetype === "rhino" ? 1.48 : 1.05;
   const torsoMesh = new THREE.Mesh(
     latheFromProfile([
       [0.01, -0.05],
-      [0.18 * widthMul, 0.05],
-      [0.2 * widthMul, 0.25],
-      [0.31 * widthMul, 0.56],
-      [0.3 * widthMul, 0.72],
-      [0.15 * widthMul, 0.86],
-      [0.09, 0.96],
+      [0.2, 0.25],
+      [0.32, 0.58],
+      [0.14, 0.86],
     ]),
     armorMat
   );
-  torsoMesh.scale.set(1.15, 1.04, 0.72);
-  torsoMesh.castShadow = true;
   torso.add(torsoMesh);
 
-  if (isVenom) {
-    const chestLogoMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      emissive: 0xe2e8f0,
-      emissiveIntensity: 0.3,
-      roughness: 0.2,
-    });
-    const venomLogo = create3DSpiderEmblem(2.35);
-    venomLogo.traverse((c) => {
-      if ((c as THREE.Mesh).isMesh) (c as THREE.Mesh).material = chestLogoMat;
-    });
-    venomLogo.position.set(0, 0.52, 0.31);
-    torso.add(venomLogo);
-  }
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.38, 0.68, 0);
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.38, 0.68, 0);
+  torso.add(leftArm, rightArm);
 
-  const head = new THREE.Group();
-  head.position.set(0, 0.96, 0.04);
-  const skull = new THREE.Mesh(
-    latheFromProfile([
-      [0.01, 0],
-      [0.13, 0.05],
-      [0.19, 0.18],
-      [0.2, 0.31],
-      [0.13, 0.41],
-      [0, 0.44],
-    ]),
-    armorMat
-  );
-  skull.scale.set(isVenom ? 1.18 : 0.95, 1.04, isVenom ? 1.24 : 1.05);
-  skull.castShadow = true;
-  head.add(skull);
-
-  if (isVenom) {
-    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe2e8f0, emissiveIntensity: 0.6 });
-    [-1, 1].forEach((dir) => {
-      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.048, 0.02), eyeMat);
-      eye.rotation.z = dir * -0.46;
-      eye.rotation.y = dir * 0.26;
-      eye.position.set(dir * 0.105, 0.24, 0.22);
-      head.add(eye);
-    });
-    const mawMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.25 });
-    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.2), armorMat);
-    jaw.position.set(0, 0.05, 0.14);
-    const gum = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.07, 0.14), mawMat);
-    gum.position.set(0, 0.1, 0.19);
-    head.add(jaw, gum);
-
-    const fangGeo = new THREE.ConeGeometry(0.02, 0.075, 6);
-    for (let f = -3; f <= 3; f++) {
-      const topF = new THREE.Mesh(fangGeo, eyeMat);
-      topF.rotation.x = Math.PI;
-      topF.position.set(f * 0.034, 0.14, 0.25);
-      const botF = new THREE.Mesh(fangGeo, eyeMat);
-      botF.position.set(f * 0.032, 0.07, 0.24);
-      head.add(topF, botF);
-    }
-  } else {
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.052, 0.04), coreMat);
-    visor.position.set(0, 0.22, 0.18);
-    head.add(visor);
-    if (archetype === "rhino") {
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.48, 10), coreMat);
-      horn.rotation.x = Math.PI * 0.36;
-      horn.position.set(0, 0.28, 0.26);
-      head.add(horn);
-    }
-  }
-  torso.add(head);
-
-  const armProfile = latheFromProfile([
-    [0.06, -0.88],
-    [0.085 * (isVenom ? 1.4 : 1.0), -0.66],
-    [0.105 * (isVenom ? 1.45 : 1.0), -0.35],
-    [0.135 * (isVenom ? 1.55 : 1.0), -0.02],
-    [0.03, 0.08],
-  ]);
-
-  const makeArm = (x: number) => {
-    const arm = new THREE.Group();
-    arm.position.set(x, 0.68, 0);
-    const limb = new THREE.Mesh(armProfile, armorMat);
-    limb.castShadow = true;
-    arm.add(limb);
-    if (isVenom) {
-      const talonGeo = new THREE.ConeGeometry(0.022, 0.13, 6);
-      const talonMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 });
-      [-0.065, 0, 0.065].forEach((tx) => {
-        const cl = new THREE.Mesh(talonGeo, talonMat);
-        cl.rotation.x = Math.PI;
-        cl.position.set(tx, -0.95, 0.05);
-        arm.add(cl);
-      });
-    }
-    torso.add(arm);
-    return arm;
-  };
-  const spread = isVenom || archetype === "rhino" ? 0.56 : 0.38;
-  const leftArm = makeArm(-spread);
-  const rightArm = makeArm(spread);
-
-  const legProfile = latheFromProfile([
-    [0.075 * (isVenom ? 1.2 : 1.0), -0.98],
-    [0.105 * (isVenom ? 1.3 : 1.0), -0.55],
-    [0.135 * (isVenom ? 1.35 : 1.0), -0.15],
-    [0.04, 0.05],
-  ]);
-  const makeLeg = (x: number) => {
-    const leg = new THREE.Group();
-    leg.position.set(x, 1.02, 0);
-    const limb = new THREE.Mesh(legProfile, armorMat);
-    limb.castShadow = true;
-    leg.add(limb);
-    root.add(leg);
-    return leg;
-  };
-  const leftLeg = makeLeg(-0.2);
-  const rightLeg = makeLeg(0.2);
-
-  if (archetype === "ock" || isVenom) {
-    const count = isVenom ? 6 : 4;
-    const tMat = isVenom
-      ? armorMat
-      : new THREE.MeshPhysicalMaterial({ color: 0x64748b, metalness: 0.92, roughness: 0.16 });
-    for (let i = 0; i < count; i++) {
-      const dir = i % 2 === 0 ? -1 : 1;
-      const tier = Math.floor(i / 2);
-      const tg = buildCurvedTendril(
-        [
-          [0, 0, 0],
-          [dir * (0.45 + tier * 0.15), 0.55 + tier * 0.25, -0.35],
-          [dir * (1.05 + tier * 0.2), 1.05 + tier * 0.25, 0.35],
-          [dir * (1.3 + tier * 0.15), 0.65 + tier * 0.18, 0.95],
-        ],
-        isVenom ? 0.068 : 0.065,
-        tMat,
-        coreMat
-      );
-      tg.position.set(dir * 0.22, 0.48 + tier * 0.18, -0.2);
-      torso.add(tg);
-      tentacles.push(tg);
-    }
-  }
+  const leftLeg = new THREE.Group();
+  const rightLeg = new THREE.Group();
+  fallbackGroup.add(leftLeg, rightLeg);
 
   let gliderWing: THREE.Group | undefined;
   if (archetype === "goblin") {
     gliderWing = new THREE.Group();
-    const wingBody = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.2, 0.7), armorMat);
+    const wingBody = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.18, 0.7), armorMat);
     const thrusterL = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), coreMat);
     thrusterL.position.set(-1.1, 0, -0.25);
     const thrusterR = thrusterL.clone();
@@ -705,24 +676,24 @@ export function createVillainRig(archetype: VillainArchetype): ArticulatedVillai
   }
 
   const telegraphRing = new THREE.Mesh(
-    new THREE.TorusGeometry(1.5, 0.09, 12, 36),
+    new THREE.TorusGeometry(1.35, 0.085, 12, 36),
     new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.95 })
   );
-  telegraphRing.position.set(0, 1.5, 0);
+  telegraphRing.position.set(0, 1.35, 0);
   telegraphRing.visible = false;
   root.add(telegraphRing);
 
   let auraHalo: THREE.Mesh | undefined;
   if (archetype === "electro" || isVenom) {
     auraHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(1.65, 0.06, 12, 48),
+      new THREE.TorusGeometry(1.48, 0.055, 12, 48),
       new THREE.MeshBasicMaterial({
         color: glowColor,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.42,
       })
     );
-    auraHalo.position.set(0, 1.4, 0);
+    auraHalo.position.set(0, 1.25, 0);
     root.add(auraHalo);
   }
 
@@ -740,20 +711,206 @@ export function createVillainRig(archetype: VillainArchetype): ArticulatedVillai
     gliderWing,
     tentacles,
     coreMat,
+    fallbackGroup,
   };
 }
 
 /**
- * Animates curved Villain tendrils, aura rings & hover pitch smoothly.
+ * Upgrades Villain Bosses & Enforcers onto SkeletonUtils-cloned Xbot (Venom) & Soldier.glb tactical rigs!
+ */
+export function attachRealVillainGlb(
+  rig: ArticulatedVillainRig,
+  archetype: VillainArchetype,
+  pack: CityGlbPack
+): void {
+  if (rig.glbMixer) return;
+
+  const isVenom = archetype === "venom";
+  const srcGltf = isVenom ? pack.xbot : pack.soldier;
+  const model = SkeletonUtils.clone(srcGltf.scene);
+  if (!isVenom) {
+    // Soldier.glb natively faces -Z -> rotate PI to align +Z facing toward Hero
+    model.rotation.y = Math.PI;
+  }
+
+  if (isVenom) {
+    const venomPBR = createTacticalSuitPBR("venom");
+    venomPBR.map.repeat.set(3, 3);
+    venomPBR.normalMap.repeat.set(4, 4);
+    const symMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: venomPBR.map,
+      normalMap: venomPBR.normalMap,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      metalness: 0.2,
+      roughness: 0.16,
+      clearcoat: 0.94,
+      clearcoatRoughness: 0.08,
+    });
+    model.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) {
+        m.castShadow = true;
+        m.frustumCulled = false;
+        m.material = symMat;
+      }
+    });
+
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe2e8f0, emissiveIntensity: 0.7 });
+    const lEye = findBone(model, "LeftEye");
+    const rEye = findBone(model, "RightEye");
+    [
+      [lEye, 1],
+      [rEye, -1],
+    ].forEach(([bone, dir]) => {
+      if (!bone || typeof dir !== "number") return;
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.8, 2.4), eyeMat);
+      lens.position.set(dir * 0.5, 0.5, 2.2);
+      lens.rotation.z = dir * -0.45;
+      lens.rotation.y = dir * 0.25;
+      (bone as THREE.Object3D).add(lens);
+    });
+
+    const headBone = findBone(model, "Head");
+    if (headBone) {
+      const mawMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.25 });
+      const gum = new THREE.Mesh(new THREE.BoxGeometry(9.5, 3.2, 6.5), mawMat);
+      gum.position.set(0, 1.6, 8.8);
+      headBone.add(gum);
+      const fangGeo = new THREE.ConeGeometry(0.9, 3.2, 5);
+      for (let f = -3; f <= 3; f++) {
+        const tf = new THREE.Mesh(fangGeo, eyeMat);
+        tf.rotation.x = Math.PI;
+        tf.position.set(f * 1.4, 2.8, 11.4);
+        const bf = new THREE.Mesh(fangGeo, eyeMat);
+        bf.position.set(f * 1.3, 0.2, 11.2);
+        headBone.add(tf, bf);
+      }
+    }
+
+    const spine2 = findBone(model, "Spine2");
+    if (spine2) {
+      const crestMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xe2e8f0, emissiveIntensity: 0.35 });
+      const crest = create3DSpiderEmblem(195, crestMat);
+      crest.position.set(0, 7.5, 14.5);
+      spine2.add(crest);
+
+      const glbTendrils: THREE.Group[] = [];
+      for (let i = 0; i < 6; i++) {
+        const dir = i % 2 === 0 ? -1 : 1;
+        const tier = Math.floor(i / 2);
+        const tg = buildCurvedTendril(
+          [
+            [0, 0, 0],
+            [dir * (38 + tier * 12), 45 + tier * 20, -28],
+            [dir * (88 + tier * 18), 88 + tier * 22, 24],
+            [dir * (105 + tier * 12), 55 + tier * 16, 78],
+          ],
+          5.2,
+          symMat,
+          rig.coreMat
+        );
+        tg.position.set(dir * 18, 8 + tier * 12, -16);
+        spine2.add(tg);
+        glbTendrils.push(tg);
+      }
+      rig.glbTentacles = glbTendrils;
+    }
+  } else {
+    // Tactical Armored Soldier.glb Villains with distinct faction coloring & weapons/appendages!
+    const tint =
+      archetype === "rhino"
+        ? 0x64748b
+        : archetype === "electro"
+          ? 0x1e3a8a
+          : archetype === "ock"
+            ? 0x14532d
+            : archetype === "goblin"
+              ? 0x581c87
+              : archetype === "kraven"
+                ? 0x7c2d12
+                : 0x334155;
+
+    model.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      m.frustumCulled = false;
+      if (m.name.includes("visor")) {
+        m.material = rig.coreMat;
+      } else {
+        const clonedMat = (m.material as THREE.MeshStandardMaterial).clone();
+        clonedMat.color.lerp(new THREE.Color(tint), 0.55);
+        m.material = clonedMat;
+      }
+    });
+
+    if (archetype === "ock") {
+      const spine2 = findBone(model, "Spine2");
+      if (spine2) {
+        const steelMat = new THREE.MeshPhysicalMaterial({ color: 0x94a3b8, metalness: 0.92, roughness: 0.16 });
+        const glbTendrils: THREE.Group[] = [];
+        for (let i = 0; i < 4; i++) {
+          const dir = i % 2 === 0 ? -1 : 1;
+          const tier = Math.floor(i / 2);
+          const tg = buildCurvedTendril(
+            [
+              [0, 0, 0],
+              [dir * 38, 42 + tier * 22, 22],
+              [dir * 86, 84 + tier * 24, -22],
+              [dir * 102, 50 + tier * 16, -75],
+            ],
+            4.8,
+            steelMat,
+            rig.coreMat
+          );
+          tg.position.set(dir * 16, 10 + tier * 12, 14);
+          spine2.add(tg);
+          glbTendrils.push(tg);
+        }
+        rig.glbTentacles = glbTendrils;
+      }
+    } else if (archetype === "rhino") {
+      const head = findBone(model, "Head");
+      if (head) {
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(4.2, 24, 10), rig.coreMat);
+        horn.rotation.x = Math.PI * 0.38;
+        horn.position.set(0, 12, -16);
+        head.add(horn);
+      }
+    }
+  }
+
+  const mixer = new THREE.AnimationMixer(model);
+  const clipName = isVenom ? "idle" : archetype === "enforcer" || archetype === "kraven" ? "Run" : "Idle";
+  const clip =
+    srcGltf.animations.find((a) => a.name.toLowerCase() === clipName.toLowerCase()) || srcGltf.animations[0];
+  if (clip) {
+    const action = mixer.clipAction(clip);
+    action.setEffectiveTimeScale(isVenom ? 0.9 : 0.85).play();
+  }
+
+  rig.fallbackGroup.visible = false;
+  rig.root.add(model);
+  rig.glbMixer = mixer;
+}
+
+/**
+ * Animates rigged Villain GLBs + tendrils + aura rings smoothly every frame.
  */
 export function animateVillainRig(
   rig: ArticulatedVillainRig,
   elapsed: number,
   phaseOffset: number,
-  stunned: boolean
+  stunned: boolean,
+  dt = 0.016
 ): void {
-  const speed = stunned ? 1.5 : 4.8;
-  rig.tentacles.forEach((t, idx) => {
+  if (rig.glbMixer) {
+    rig.glbMixer.update(stunned ? dt * 0.25 : dt);
+  }
+  const speed = stunned ? 1.5 : 4.6;
+  const tendrils = rig.glbTentacles || rig.tentacles;
+  tendrils.forEach((t, idx) => {
     const dir = idx % 2 === 0 ? -1 : 1;
     t.rotation.z = dir * Math.sin(elapsed * speed + idx * 1.1 + phaseOffset) * 0.25;
     t.rotation.x = Math.cos(elapsed * speed * 0.8 + idx) * 0.22;

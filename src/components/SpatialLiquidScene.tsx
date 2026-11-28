@@ -17,11 +17,14 @@ import { createOpticalFlareTexture } from "@/engine/pbrMaterials";
 import {
   animateHeroRig,
   animateVillainRig,
+  attachRealHeroGlb,
+  attachRealVillainGlb,
   createSpiderHeroRig,
   createVillainRig,
   type ArticulatedVillainRig,
   type VillainArchetype,
 } from "@/engine/characterRigs";
+import { loadCityGlbPack } from "@/engine/glbAssets";
 import { stepHeroPhysics, type SwingState } from "@/engine/swingPhysics";
 
 export interface ProjectedWaypoint {
@@ -235,6 +238,7 @@ export function SpatialLiquidScene({
     slowMoTimer: 0,
     shakeTimer: 0,
     poseStrikeTimer: 0,
+    snapCameraNextFrame: false,
     targetFly: null as THREE.Vector3 | null,
     onTelemetry,
     onClearFlyRequest,
@@ -291,6 +295,7 @@ export function SpatialLiquidScene({
       s.attackQueued = 0;
       s.parryQueued = 0;
       s.finisherQueued = 0;
+      s.snapCameraNextFrame = true;
     } else if (enteringFreeRoam) {
       s.swingState.vel.set(0, 0, -14);
       s.swingState.attached = false;
@@ -735,6 +740,27 @@ export function SpatialLiquidScene({
     const venomIdx = targetEntities.length;
     addVillainTarget(7, 0, "VENOM · SYMBIOTE OVERLORD", "venom", [0, 7.02, -298], 8, 12.0);
 
+    loadCityGlbPack()
+      .then((pack) => {
+        if (disposed) return;
+        attachRealHeroGlb(heroRig, pack);
+        heroRig.setSymbioteMode(stateRef.current.symbioteMode);
+        cityAssets.upgradeCityWithRealGlbs(pack);
+        targetEntities.forEach((te, tIdx) => {
+          if (!te.isVillain || !te.rig || !te.archetype) return;
+          attachRealVillainGlb(te.rig, te.archetype, pack);
+          te.rig.root.traverse((child) => {
+            if ((child as THREE.Mesh).isMesh) {
+              child.userData.targetIdx = tIdx;
+              clickableMeshes.push(child);
+            }
+          });
+        });
+      })
+      .catch(() => {
+        // Fallback rigs stay active seamlessly if static GLB load is skipped
+      });
+
     const camCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 24, 58),
       new THREE.Vector3(10, 20, -25),
@@ -1067,7 +1093,7 @@ export function SpatialLiquidScene({
         }
 
         const stunned = te.stunTimer > 0;
-        if (!reducedMotion) animateVillainRig(rig, elapsed, te.id, stunned);
+        if (!reducedMotion) animateVillainRig(rig, elapsed, te.id, stunned, dt);
 
         if (te.stage === s.activeMissionIdx) {
           if (stunned) {
@@ -1159,7 +1185,7 @@ export function SpatialLiquidScene({
                 : hSpeed > 4
                   ? "sprint"
                   : "idle";
-        animateHeroRig(heroRig, mode, elapsed, s.swingState.glideDeployed ? 1 : 0);
+        animateHeroRig(heroRig, mode, elapsed, s.swingState.glideDeployed ? 1 : 0, dt);
 
         if (s.swingState.attached) {
           heroRig.rightHandTip.getWorldPosition(_wristWorld);
@@ -1213,7 +1239,12 @@ export function SpatialLiquidScene({
           _camDesired.x += (Math.random() - 0.5) * 0.9;
           _camDesired.y += (Math.random() - 0.5) * 0.9;
         }
-        camera.position.lerp(_camDesired, 0.14);
+        if (s.snapCameraNextFrame || camera.position.distanceTo(_camDesired) > 55) {
+          camera.position.copy(_camDesired);
+          s.snapCameraNextFrame = false;
+        } else {
+          camera.position.lerp(_camDesired, 0.16);
+        }
 
         _lookTarget
           .copy(s.swingState.pos)
