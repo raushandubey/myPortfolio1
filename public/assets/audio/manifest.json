@@ -1,0 +1,48 @@
+{
+  "audioReady": true,
+  "clonedReady": false,
+  "tracks": {
+    "01-spawn-intro": {
+      "label": "ACT 0 · BENGALURU IGNITION",
+      "file": "/assets/audio/01-spawn-intro.wav",
+      "sourceType": "ai-narrator",
+      "subtitle": "The silicon monsoon is rising above Bengaluru — ignite your Web-Wings and unlock Architect Zero-1's Chronicle.",
+      "chapterId": "spawn"
+    },
+    "02-world1-2024": {
+      "label": "ACT I · 2024 ORIGIN KERNEL",
+      "file": "/assets/audio/02-world1-2024.wav",
+      "sourceType": "ai-narrator",
+      "subtitle": "Act I: Clear 3 Sky-Gates to compile Healthcare IBM Cloud, Socket Weather, Smart AI Calc & Dubey GPT.",
+      "chapterId": "world-1"
+    },
+    "03-world2-internships": {
+      "label": "ACT II · GUILD SIEGE (-30% LATENCY)",
+      "file": "/assets/audio/03-world2-internships.wav",
+      "sourceType": "ai-narrator",
+      "subtitle": "Act II: Blast 4 Latency Drones — unlocking Bluestock A/B tests, Ceeras +25% speed & Trapigo -30% Redis.",
+      "chapterId": "world-2"
+    },
+    "04-world2-systems": {
+      "label": "ACT III · AI FORGE IGNITION",
+      "file": "/assets/audio/04-world2-systems.wav",
+      "sourceType": "ai-narrator",
+      "subtitle": "Act III: Collect 4 Forge Cores to bring SIH <2s AI, AdFit AI, Pulse <100ms & Bhaktinama online.",
+      "chapterId": "systems-subzone"
+    },
+    "05-world3-znow": {
+      "label": "BOSS FIGHT · ZNOW <10M ENGINE",
+      "file": "/assets/audio/05-world3-znow.wav",
+      "sourceType": "ai-narrator",
+      "subtitle": "Boss Arena: Strike Znow's Monopoly Core 4 times to shatter 40-min lag & deliver fresh coffee <10 mins!",
+      "chapterId": "znow"
+    },
+    "06-world3-localkart-gate": {
+      "label": "FINALE · 15M KIRANA CONVERGENCE",
+      "file": "/assets/audio/06-world3-localkart-gate.wav",
+      "sourceType": "ai-narrator",
+      "subtitle": "Finale: Activate the Emerald Geohash Satellite to empower 15M Kiranas & open the Co-Op Gate!",
+      "chapterId": "localkart"
+    }
+  }
+}
