@@ -73,12 +73,12 @@ export function SpawnGlassHero({
                 </h1>
 
                 <p className="mb-7 max-w-2xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-[17px]">
-                  Welcome to a <strong className="text-[var(--text-main)]">3D / 4D Liquid Glass Story</strong>. Watch every
-                  chapter morph cleanly through spatial fluid space — from{" "}
-                  <strong className="text-[var(--text-main)]">2024 solo code experiments</strong> and{" "}
-                  <strong className="text-[var(--text-main)]">2025 startup battlegrounds</strong> (-30% API latency) to the{" "}
-                  <strong className="text-[var(--text-main)]">2026 Boss Arena</strong> with{" "}
-                  <strong className="text-amber-600 dark:text-amber-400">Znow</strong> (&lt;10m coffee delivery) and{" "}
+                  Welcome to an <strong className="text-[var(--text-main)]">Open-World 3D Spider-Verse Portfolio</strong>.
+                  Swing across Bengaluru, unlock the <strong className="text-purple-400">Black Symbiote Suit</strong>, battle{" "}
+                  <strong className="text-rose-400">Venom &amp; 6 Rogue Villains</strong>, and live all 8 chapters — from{" "}
+                  <strong className="text-[var(--text-main)]">2024 Origin Kernels</strong> and{" "}
+                  <strong className="text-[var(--text-main)]">-30% Trapigo Latency</strong> to{" "}
+                  <strong className="text-amber-600 dark:text-amber-400">Znow</strong> (&lt;10m coffee) and{" "}
                   <strong className="text-emerald-600 dark:text-emerald-400">LocalKart</strong> (15M+ kirana grid).
                 </p>
 
@@ -90,7 +90,7 @@ export function SpawnGlassHero({
                     className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 px-5 text-sm font-extrabold text-slate-950 shadow-[0_12px_28px_rgba(245,158,11,0.4)] transition-transform hover:-translate-y-0.5"
                   >
                     <Crosshair className="h-4 w-4" />
-                    <span>Play Sci-Fi Game [G]</span>
+                    <span>Play Spider-Man vs Venom [G]</span>
                   </button>
 
                   <button

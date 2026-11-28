@@ -32,7 +32,7 @@ export type GameModeTab = "world" | "map" | "chronicle" | "skills" | "abilities"
 const MENU_TABS: { id: GameModeTab; label: string; count?: number }[] = [
   { id: "world", label: "WORLD" },
   { id: "map", label: "MAP", count: 5 },
-  { id: "chronicle", label: "CHRONICLE", count: 5 },
+  { id: "chronicle", label: "CHRONICLE", count: 8 },
   { id: "skills", label: "SKILLS", count: 4 },
   { id: "abilities", label: "ABILITIES", count: 4 },
   { id: "missions", label: "MISSIONS" },
@@ -96,12 +96,14 @@ interface InsomniacHudProps {
   heroHpPct: number;
   parryWindowActive: boolean;
   swinging: boolean;
+  symbioteMode: boolean;
   completedMissionsCount: number;
   campaignFinished: boolean;
   typewriterFeed: { title: string; text: string; eraBadge: string } | null;
   onFirePulse: () => void;
   onParry: () => void;
   onFinisher: () => void;
+  onToggleSymbiote: () => void;
   onOpenChronicle: () => void;
   theme: "light" | "dark";
   onToggleTheme: () => void;
@@ -140,12 +142,14 @@ export function InsomniacHud({
   heroHpPct,
   parryWindowActive,
   swinging,
+  symbioteMode,
   completedMissionsCount,
   campaignFinished,
   typewriterFeed,
   onFirePulse,
   onParry,
   onFinisher,
+  onToggleSymbiote,
   onOpenChronicle,
   theme,
   onToggleTheme,
@@ -247,7 +251,7 @@ export function InsomniacHud({
               <Crosshair className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">
                 {campaignActive
-                  ? `MISSION 0${activeMissionIdx + 1}/5`
+                  ? `MISSION 0${activeMissionIdx + 1}/${SCIFI_MISSIONS.length}`
                   : `PLAY GAME [G]`}
               </span>
               <span className="sm:hidden">{campaignActive ? `M${activeMissionIdx + 1}` : "PLAY"}</span>
@@ -374,28 +378,48 @@ export function InsomniacHud({
               </div>
             </div>
 
-            {campaignActive && comboCount > 0 && (
-              <div className="mt-2 inline-flex items-center gap-2 rounded border border-amber-400/70 bg-slate-950/85 px-3 py-1 shadow-[0_0_16px_rgba(245,158,11,0.45)] backdrop-blur-md">
-                <span className="font-mono-tech text-[10px] font-bold text-cyan-300">COMBO</span>
-                <span className="font-display text-base font-black text-amber-300">x{comboCount}</span>
+            {campaignActive && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {comboCount > 0 && (
+                  <div className="inline-flex items-center gap-2 rounded border border-amber-400/70 bg-slate-950/85 px-3 py-1 shadow-[0_0_16px_rgba(245,158,11,0.45)] backdrop-blur-md">
+                    <span className="font-mono-tech text-[10px] font-bold text-cyan-300">COMBO</span>
+                    <span className="font-display text-base font-black text-amber-300">x{comboCount}</span>
+                  </div>
+                )}
+                {symbioteMode && (
+                  <div className="font-mono-tech inline-flex items-center gap-1 rounded border border-purple-400 bg-purple-950/90 px-2.5 py-1 text-[10px] font-black text-purple-200 shadow-[0_0_16px_#a855f7]">
+                    SYMBIOTE 2X
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Insomniac Top-Center Boss Health Bar (Stage 3 Mini-Boss Phantom OR Stage 4 Monopoly Titan) */}
-          {campaignActive && (activeMissionIdx === 2 || activeMissionIdx === 3) && !campaignFinished && (() => {
+          {/* Insomniac Top-Center Boss Health Bar for All Rogues Gallery Villains + VENOM */}
+          {campaignActive && !campaignFinished && (() => {
+            const activeMission = SCIFI_MISSIONS[activeMissionIdx] ?? SCIFI_MISSIONS[0];
+            if (!activeMission.bossName) return null;
             const hpPct =
-              activeMissionIdx === 3
+              activeMissionIdx === SCIFI_MISSIONS.length - 1
                 ? bossHpPct
                 : Math.max(0, Math.round(((stageTotal - stageCleared) / Math.max(stageTotal, 1)) * 100));
-            const bossTitle =
-              activeMissionIdx === 3 ? "THE 40-MIN COLD-LAG MONOPOLY TITAN" : "N+1 LATENCY PHANTOM (MINI-BOSS)";
+            const isVenom = activeMissionIdx === SCIFI_MISSIONS.length - 1;
             return (
-              <div className="pointer-events-none fixed left-1/2 top-14 z-30 w-[min(92vw,450px)] -translate-x-1/2">
-                <div className="insomniac-frame insomniac-chamfer border-rose-500/75 px-4 py-2 shadow-[0_0_28px_rgba(244,63,94,0.45)]">
+              <div className="pointer-events-none fixed left-1/2 top-14 z-30 w-[min(92vw,460px)] -translate-x-1/2">
+                <div
+                  className={`insomniac-frame insomniac-chamfer px-4 py-2 ${
+                    isVenom
+                      ? "border-purple-500/85 shadow-[0_0_32px_rgba(168,85,247,0.55)]"
+                      : "border-rose-500/75 shadow-[0_0_28px_rgba(244,63,94,0.45)]"
+                  }`}
+                >
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <span className="font-mono-tech truncate text-[10px] font-extrabold tracking-wider text-rose-300 uppercase">
-                      {bossTitle}
+                    <span
+                      className={`font-mono-tech truncate text-[10px] font-extrabold tracking-wider uppercase ${
+                        isVenom ? "text-purple-300" : "text-rose-300"
+                      }`}
+                    >
+                      {activeMission.bossName}
                     </span>
                     <span className="font-mono-tech shrink-0 text-[10px] font-black text-amber-300">
                       {hpPct}% HP
@@ -409,7 +433,11 @@ export function InsomniacHud({
                         <div key={threshold} className="h-full overflow-hidden bg-white/10">
                           <div
                             className={`h-full transition-all duration-300 ${
-                              filled ? "bg-gradient-to-r from-rose-500 to-amber-400 shadow-[0_0_10px_#f43f5e]" : "w-0"
+                              filled
+                                ? isVenom
+                                  ? "bg-gradient-to-r from-purple-500 to-fuchsia-400 shadow-[0_0_10px_#a855f7]"
+                                  : "bg-gradient-to-r from-rose-500 to-amber-400 shadow-[0_0_10px_#f43f5e]"
+                                : "w-0"
                             }`}
                             style={{
                               width: filled
@@ -433,18 +461,20 @@ export function InsomniacHud({
                 initial={{ opacity: 0, y: -24, scale: 0.94 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -18, scale: 0.96 }}
-                className="pointer-events-none fixed left-1/2 top-28 z-40 w-[min(92vw,380px)] -translate-x-1/2 sm:top-24"
+                className="pointer-events-none fixed left-1/2 top-28 z-40 w-[min(92vw,390px)] -translate-x-1/2 sm:top-24"
               >
                 <div className="insomniac-frame insomniac-chamfer border-amber-400/75 px-5 py-2.5 text-center shadow-[0_0_32px_rgba(245,158,11,0.4)]">
                   <p className="font-mono-tech text-[10px] font-extrabold tracking-widest text-amber-300 uppercase">
                     {celebrationTitle}
                   </p>
                   <div className="mt-1.5 flex items-center justify-center gap-4 text-[10px] font-bold text-cyan-200">
-                    <span>Chronicle {completedMissionsCount}/5</span>
+                    <span>Chronicle {completedMissionsCount}/{SCIFI_MISSIONS.length}</span>
                     <span className="h-1.5 w-16 rounded-full bg-white/15">
                       <span
                         className="block h-full rounded-full bg-amber-400"
-                        style={{ width: `${Math.max(10, (completedMissionsCount / 5) * 100)}%` }}
+                        style={{
+                          width: `${Math.max(10, (completedMissionsCount / SCIFI_MISSIONS.length) * 100)}%`,
+                        }}
                       />
                     </span>
                     <span>Relics {district.relicCount}</span>
@@ -499,17 +529,17 @@ export function InsomniacHud({
                       {campaignFinished ? "CAMPAIGN 100% COMPLETE" : "CONNECTED · VEGA AI"}
                     </span>
                     <span className="font-mono-tech rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
-                      {completedMissionsCount}/5 LOGS
+                      {completedMissionsCount}/{SCIFI_MISSIONS.length} LOGS
                     </span>
                   </div>
                   <p className="font-display text-xs font-extrabold text-white">
                     {campaignFinished
-                      ? "ARCHITECT ZERO-1 ARCHIVE UNLOCKED"
-                      : `0${activeMission.index + 1}/05 · ${activeMission.codename}`}
+                      ? "SPIDER-VERSE ARCHIVE UNLOCKED"
+                      : `0${activeMission.index + 1}/0${SCIFI_MISSIONS.length} · ${activeMission.codename}`}
                   </p>
                   <p className="mt-0.5 text-[11px] leading-snug text-cyan-200">
                     {campaignFinished
-                      ? "All 5 Bengaluru districts & Raushan's Icon History restored."
+                      ? "Venom defeated & all 8 chapters of Raushan's Icon History restored."
                       : activeMission.missionObjective}
                   </p>
                   {!campaignFinished ? (
@@ -526,7 +556,7 @@ export function InsomniacHud({
                           <Zap className="h-3 w-3 fill-current" /> STRIKE [F]
                         </button>
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-3 gap-1">
                         <button
                           type="button"
                           onClick={onParry}
@@ -543,7 +573,18 @@ export function InsomniacHud({
                           onClick={onFinisher}
                           className="font-mono-tech cursor-pointer rounded bg-amber-400/25 py-1 text-[9px] font-black text-amber-300 hover:bg-amber-400/40"
                         >
-                          [X] FINISHER
+                          [X] FINISH
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onToggleSymbiote}
+                          className={`font-mono-tech cursor-pointer rounded py-1 text-[9px] font-black ${
+                            symbioteMode
+                              ? "bg-purple-600 text-white shadow-[0_0_10px_#a855f7]"
+                              : "bg-purple-500/20 text-purple-200 hover:bg-purple-500/35"
+                          }`}
+                        >
+                          [B] VENOM
                         </button>
                       </div>
                     </div>
@@ -573,11 +614,11 @@ export function InsomniacHud({
                   <div className="min-w-0 flex-1">
                     <p className="font-mono-tech truncate text-[9px] font-extrabold text-amber-300">
                       {campaignFinished
-                        ? "CAMPAIGN COMPLETE · 5/5"
-                        : `M0${activeMission.index + 1}/05 · TARGETS ${stageCleared}/${stageTotal}`}
+                        ? `CAMPAIGN COMPLETE · ${SCIFI_MISSIONS.length}/${SCIFI_MISSIONS.length}`
+                        : `M0${activeMission.index + 1}/0${SCIFI_MISSIONS.length} · TARGETS ${stageCleared}/${stageTotal}`}
                     </p>
                     <p className="truncate text-[11px] font-semibold text-white">
-                      {campaignFinished ? "All Icon History Chapters Unlocked" : activeMission.missionObjective}
+                      {campaignFinished ? "All 8 Icon History Chapters Unlocked" : activeMission.missionObjective}
                     </p>
                   </div>
                   <button
@@ -585,7 +626,7 @@ export function InsomniacHud({
                     onClick={campaignFinished ? onOpenChronicle : onFirePulse}
                     className="font-mono-tech shrink-0 cursor-pointer rounded bg-amber-400 px-2.5 py-1 text-[10px] font-black text-slate-950"
                   >
-                    {campaignFinished ? "CHRONICLE" : "PULSE [F]"}
+                    {campaignFinished ? "CHRONICLE" : "STRIKE [F]"}
                   </button>
                 </div>
               </div>

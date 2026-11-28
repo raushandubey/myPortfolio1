@@ -59,6 +59,7 @@ export default function FounderQuestPage() {
   const [campaignActive, setCampaignActive] = useState(false);
   const [campaignNonce, setCampaignNonce] = useState(0);
   const [activeMissionIdx, setActiveMissionIdx] = useState(0);
+  const [symbioteMode, setSymbioteMode] = useState(false);
   const [stageCleared, setStageCleared] = useState(0);
   const [stageTotal, setStageTotal] = useState(SCIFI_MISSIONS[0].targetCount);
   const [bossHpPct, setBossHpPct] = useState(100);
@@ -535,12 +536,21 @@ export default function FounderQuestPage() {
           }
         } else {
           setCampaignFinished(true);
-          setCelebrationTitle("ALL 5 MISSIONS COMPLETE · ARCHITECT ZERO-1 ARCHIVE 100%");
+          setCelebrationTitle("VENOM DEFEATED · ALL 8 SPIDER-VERSE CHAPTERS COMPLETE!");
         }
       }, 2200);
     },
     [sfx, voice]
   );
+
+  const toggleSymbiote = useCallback(() => {
+    setSymbioteMode((prev) => {
+      const next = !prev;
+      if (next) sfx.playFinisher();
+      else sfx.playChime();
+      return next;
+    });
+  }, [sfx]);
 
   const unlockAllHistory = useCallback(() => {
     setCompletedMissions(new Set(SCIFI_MISSIONS.map((m) => m.index)));
@@ -563,6 +573,11 @@ export default function FounderQuestPage() {
       if (e.key === "g" || e.key === "G") {
         e.preventDefault();
         toggleCampaign();
+        return;
+      }
+      if ((e.key === "b" || e.key === "B") && freeRoam) {
+        e.preventDefault();
+        toggleSymbiote();
         return;
       }
       if ((e.key === "f" || e.key === "F") && campaignActive) {
@@ -624,7 +639,7 @@ export default function FounderQuestPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTab, campaignActive, fireFinisher, fireParry, firePulse, freeRoam, inspectId, jumpCheckpoint, sfx, toggleCampaign]);
+  }, [activeTab, campaignActive, fireFinisher, fireParry, firePulse, freeRoam, inspectId, jumpCheckpoint, sfx, toggleCampaign, toggleSymbiote]);
 
   const displayedSubtitle = useMemo(() => {
     if (voice.isSpeaking && voice.activeSubtitle) return voice.activeSubtitle;
@@ -658,6 +673,7 @@ export default function FounderQuestPage() {
         campaignActive={campaignActive}
         campaignNonce={campaignNonce}
         activeMissionIdx={activeMissionIdx}
+        symbioteMode={symbioteMode}
         flyRequestId={flyRequestId}
         triggerAttackNonce={triggerAttackNonce}
         triggerParryNonce={triggerParryNonce}
@@ -674,6 +690,7 @@ export default function FounderQuestPage() {
         activeMissionCodename={activeMission.codename}
         swinging={telemetry.swinging}
         parryWindowActive={telemetry.parryWindowActive}
+        symbioteMode={symbioteMode}
         focusPct={telemetry.focusPct}
         speedKmh={telemetry.speedKmh}
         waypoints={telemetry.waypoints}
@@ -681,6 +698,7 @@ export default function FounderQuestPage() {
         onFirePulse={firePulse}
         onParry={fireParry}
         onFinisher={fireFinisher}
+        onToggleSymbiote={toggleSymbiote}
         onSwingStart={() => {
           sfx.playWebShoot();
           setSwingHoldActive(true);
@@ -714,12 +732,14 @@ export default function FounderQuestPage() {
         heroHpPct={telemetry.heroHpPct}
         parryWindowActive={telemetry.parryWindowActive}
         swinging={telemetry.swinging}
+        symbioteMode={symbioteMode}
         completedMissionsCount={completedMissions.size}
         campaignFinished={campaignFinished}
         typewriterFeed={typewriterFeed}
         onFirePulse={firePulse}
         onParry={fireParry}
         onFinisher={fireFinisher}
+        onToggleSymbiote={toggleSymbiote}
         onOpenChronicle={() => {
           setCampaignActive(false);
           setSwingHoldActive(false);

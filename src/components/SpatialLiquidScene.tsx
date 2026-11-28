@@ -6,7 +6,14 @@ import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { Water } from "three/examples/jsm/objects/Water.js";
 import type { VoiceTrackKey, WorldId } from "@/data/portfolioData";
 import { buildExpandedBengaluruCity } from "@/engine/cityGenerator";
-import { animateHeroRig, createSpiderHeroRig, createVillainRig, type ArticulatedVillainRig } from "@/engine/characterRigs";
+import {
+  animateHeroRig,
+  animateVillainRig,
+  createSpiderHeroRig,
+  createVillainRig,
+  type ArticulatedVillainRig,
+  type VillainArchetype,
+} from "@/engine/characterRigs";
 import { stepHeroPhysics, type SwingState } from "@/engine/swingPhysics";
 
 export interface ProjectedWaypoint {
@@ -56,6 +63,7 @@ interface SpatialLiquidSceneProps {
   campaignActive: boolean;
   campaignNonce?: number;
   activeMissionIdx: number;
+  symbioteMode?: boolean;
   flyRequestId: string | null;
   triggerAttackNonce?: number;
   triggerParryNonce?: number;
@@ -70,6 +78,7 @@ interface TargetEntity {
   stage: number;
   id: number;
   label: string;
+  archetype?: VillainArchetype;
   active: boolean;
   isVillain: boolean;
   hitCount: number;
@@ -97,7 +106,7 @@ const CITY_LANDMARKS: {
     id: "wp-spawn",
     sectionId: "spawn",
     title: "HSR LAUNCHPAD",
-    subtitle: "Act 0 · Hero Tower",
+    subtitle: "Act 0 · Spider-Tower",
     trackKey: "01-spawn-intro",
     xp: "SPAWN",
     pos: [-26, 26, 22],
@@ -106,41 +115,41 @@ const CITY_LANDMARKS: {
   {
     id: "wp-w1",
     sectionId: "world-1",
-    title: "2024 TRAINING DOCKS",
-    subtitle: "IBM Cloud & Early Labs",
+    title: "BRIDGE DISTRICT",
+    subtitle: "Syndicate & Electro",
     trackKey: "02-world1-2024",
-    xp: "+800 XP",
-    pos: [28, 30, -35],
+    xp: "ACT I–III",
+    pos: [28, 30, -82],
     color: "cyan",
   },
   {
     id: "wp-w2",
     sectionId: "world-2",
-    title: "TRAPIGO GUILD BRIDGE",
-    subtitle: "-30% Latency · Live Ops",
-    trackKey: "03-world2-internships",
-    xp: "+1150 XP",
-    pos: [-28, 32, -88],
+    title: "SIH AI TOWER",
+    subtitle: "Rhino & Doc Octo-Arm",
+    trackKey: "04-world2-systems",
+    xp: "ACT IV–V",
+    pos: [-28, 34, -168],
     color: "indigo",
   },
   {
     id: "wp-znow",
     sectionId: "znow",
     title: "ZNOW KORAMANGALA",
-    subtitle: "Boss Titan Arena · <10m",
-    trackKey: "05-world3-znow",
-    xp: "BOSS",
-    pos: [28, 42, -182],
+    subtitle: "Symbiote Outbreak",
+    trackKey: "07-symbiote-siege",
+    xp: "ACT VII",
+    pos: [28, 42, -238],
     color: "amber",
   },
   {
     id: "wp-lk",
     sectionId: "localkart",
-    title: "LOCALKART MESH",
-    subtitle: "15M+ Kiranas · 0% Comm",
-    trackKey: "06-world3-localkart-gate",
-    xp: "15M TAM",
-    pos: [-28, 40, -242],
+    title: "VENOM BAYFRONT CITADEL",
+    subtitle: "Final Venom Showdown",
+    trackKey: "08-venom-showdown",
+    xp: "VENOM",
+    pos: [-28, 44, -295],
     color: "emerald",
   },
 ];
@@ -180,6 +189,7 @@ export function SpatialLiquidScene({
   campaignActive,
   campaignNonce = 0,
   activeMissionIdx,
+  symbioteMode = false,
   flyRequestId,
   triggerAttackNonce = 0,
   triggerParryNonce = 0,
@@ -200,6 +210,8 @@ export function SpatialLiquidScene({
     prevCampaignNonce: 0,
     pendingResetStage: null as number | null,
     activeMissionIdx,
+    symbioteMode,
+    prevSymbioteMode: false,
     scrollTarget: 0,
     scrollSmooth: 0,
     mouseTarget: new THREE.Vector2(0, 0),
@@ -248,16 +260,17 @@ export function SpatialLiquidScene({
     s.campaignActive = campaignActive;
     s.prevCampaignNonce = campaignNonce;
     s.activeMissionIdx = activeMissionIdx;
+    s.symbioteMode = symbioteMode;
     s.swingHoldActive = swingHoldActive;
     s.onTelemetry = onTelemetry;
     s.onClearFlyRequest = onClearFlyRequest;
     s.onMissionEvent = onMissionEvent;
 
     if (enteringCampaign) {
-      const startZ = [38, -42, -96, -150, -206][activeMissionIdx] ?? 38;
+      const startZ = [38, -32, -98, -134, -152, -184, -220, -264][activeMissionIdx] ?? 38;
       s.pendingResetStage = activeMissionIdx;
-      s.swingState.pos.set(0, activeMissionIdx === 1 || activeMissionIdx === 3 ? 11 : 22, startZ);
-      s.swingState.vel.set(0, 2, -16);
+      s.swingState.pos.set(0, activeMissionIdx === 0 || activeMissionIdx === 5 ? 20 : 10, startZ);
+      s.swingState.vel.set(0, 2, -15);
       s.swingState.yaw = 0;
       s.swingState.pitch = -0.04;
       s.swingState.roll = 0;
@@ -288,6 +301,7 @@ export function SpatialLiquidScene({
     campaignActive,
     campaignNonce,
     activeMissionIdx,
+    symbioteMode,
     flyRequestId,
     swingHoldActive,
     onTelemetry,
@@ -331,27 +345,27 @@ export function SpatialLiquidScene({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const fog = new THREE.FogExp2(0x0a1022, 0.0034);
+    const fog = new THREE.FogExp2(0x090f20, 0.003);
     scene.fog = fog;
 
-    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / Math.max(window.innerHeight, 1), 0.5, 1400);
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / Math.max(window.innerHeight, 1), 0.5, 1600);
 
-    // 1. Cyber-Dusk Atmospheric Sky + Bayfront Reflective Canal Water
+    // 1. Cyber-Dusk Sky + Reflective Canal Water
     const sky = new Sky();
-    sky.scale.setScalar(5000);
+    sky.scale.setScalar(5500);
     scene.add(sky);
 
     const skyUniforms = sky.material.uniforms;
     skyUniforms["turbidity"].value = 8.5;
-    skyUniforms["rayleigh"].value = 3.0;
+    skyUniforms["rayleigh"].value = 3.2;
     skyUniforms["mieCoefficient"].value = 0.005;
     skyUniforms["mieDirectionalG"].value = 0.85;
-    if (skyUniforms["cloudCoverage"]) skyUniforms["cloudCoverage"].value = 0.42;
+    if (skyUniforms["cloudCoverage"]) skyUniforms["cloudCoverage"].value = 0.44;
     if (skyUniforms["cloudDensity"]) skyUniforms["cloudDensity"].value = 0.48;
-    if (skyUniforms["cloudElevation"]) skyUniforms["cloudElevation"].value = 0.6;
+    if (skyUniforms["cloudElevation"]) skyUniforms["cloudElevation"].value = 0.62;
 
     const waterNormals = createWaterNormalTexture();
-    const waterGeo = new THREE.PlaneGeometry(60, 700);
+    const waterGeo = new THREE.PlaneGeometry(60, 820);
     const water = new Water(waterGeo, {
       textureWidth: 512,
       textureHeight: 512,
@@ -363,13 +377,13 @@ export function SpatialLiquidScene({
       fog: true,
     });
     water.rotation.x = -Math.PI / 2;
-    water.position.set(0, 0, -110);
+    water.position.set(0, 0, -155);
     scene.add(water);
 
-    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 1.05);
+    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 1.1);
     const sunLight = new THREE.DirectionalLight(0xfef3c7, 2.2);
-    const cityRimLight = new THREE.DirectionalLight(0x38bdf8, 1.3);
-    cityRimLight.position.set(-40, 60, -120);
+    const cityRimLight = new THREE.DirectionalLight(0x38bdf8, 1.4);
+    cityRimLight.position.set(-40, 60, -150);
     scene.add(hemiLight, sunLight, cityRimLight);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -378,7 +392,7 @@ export function SpatialLiquidScene({
     let lastAppliedTheme: "light" | "dark" | null = null;
 
     const applyLightingPreset = (currentTheme: "light" | "dark") => {
-      const elev = currentTheme === "light" ? 8.5 : 1.2;
+      const elev = currentTheme === "light" ? 8.5 : 1.1;
       const phi = THREE.MathUtils.degToRad(90 - elev);
       const theta = THREE.MathUtils.degToRad(188);
       sunVec.setFromSphericalCoords(1, phi, theta);
@@ -391,20 +405,20 @@ export function SpatialLiquidScene({
         skyUniforms["rayleigh"].value = 1.9;
         skyUniforms["turbidity"].value = 4.6;
         fog.color.setHex(0x9fb8d6);
-        fog.density = 0.0028;
+        fog.density = 0.0026;
         water.material.uniforms["waterColor"].value.setHex(0x0c4a6e);
         water.material.uniforms["sunColor"].value.setHex(0xffffff);
         hemiLight.intensity = 1.5;
         sunLight.intensity = 2.6;
       } else {
-        renderer.toneMappingExposure = 0.68;
+        renderer.toneMappingExposure = 0.7;
         skyUniforms["rayleigh"].value = 3.6;
         skyUniforms["turbidity"].value = 10.5;
-        fog.color.setHex(0x090f22);
-        fog.density = 0.0034;
+        fog.color.setHex(0x080e20);
+        fog.density = 0.003;
         water.material.uniforms["waterColor"].value.setHex(0x051324);
         water.material.uniforms["sunColor"].value.setHex(0xf97316);
-        hemiLight.intensity = 0.95;
+        hemiLight.intensity = 0.98;
         sunLight.intensity = 1.9;
       }
 
@@ -418,27 +432,17 @@ export function SpatialLiquidScene({
     };
     applyLightingPreset(stateRef.current.theme);
 
-    // 2. Expanded Open-World Bengaluru Metropolis
+    // 2. Real-World Open Bengaluru City (Wet Asphalt Crosswalks + Traffic Lights + Metro + Rain)
     const cityAssets = buildExpandedBengaluruCity(scene);
 
-    // Overhead Liquid-Glass Halo Beacon in Koramangala Plaza
-    const haloGeo = new THREE.TorusGeometry(8.5, 0.6, 20, 80);
-    const haloMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      transmission: 0.88,
-      transparent: true,
-      roughness: 0.05,
-      ior: 1.46,
-      thickness: 2.0,
-      iridescence: 1.0,
-      clearcoat: 1.0,
-      envMapIntensity: 1.8,
-    });
+    // Overhead Emerald/Cyan Geohash Satellite Ring over Bayfront Venom Citadel
+    const haloGeo = new THREE.TorusGeometry(9.0, 0.55, 20, 80);
+    const haloMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
     const cityHalo = new THREE.Mesh(haloGeo, haloMat);
-    cityHalo.position.set(0, 44, -186);
+    cityHalo.position.set(0, 38, -315);
     scene.add(cityHalo);
 
-    // 3. Articulated 3rd-Person Cyber-Spider Hero Rig + Wingtip Slipstream Contrails
+    // 3. Articulated Sculpted Spider-Man Hero + Wingtip Slipstream Contrails
     const heroRig = createSpiderHeroRig();
     heroRig.root.visible = false;
     scene.add(heroRig.root);
@@ -459,11 +463,11 @@ export function SpatialLiquidScene({
     rightTrailLine.visible = false;
     scene.add(leftTrailLine, rightTrailLine);
 
-    // 4. Pooled Silk Web-Swing Line & Combat Strike Tether + Shockwave + Particle Pool
+    // 4. Pooled Silk Web Line, Strike Tether, Shockwave & Spark Pool
     const silkPositions = new Float32Array(6);
     const silkGeo = new THREE.BufferGeometry();
     silkGeo.setAttribute("position", new THREE.BufferAttribute(silkPositions, 3));
-    const silkMat = new THREE.LineBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.95 });
+    const silkMat = new THREE.LineBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.96 });
     const silkLine = new THREE.Line(silkGeo, silkMat);
     silkLine.frustumCulled = false;
     silkLine.visible = false;
@@ -472,21 +476,20 @@ export function SpatialLiquidScene({
     const beamPositions = new Float32Array(6);
     const beamGeo = new THREE.BufferGeometry();
     beamGeo.setAttribute("position", new THREE.BufferAttribute(beamPositions, 3));
-    const beamMat = new THREE.LineBasicMaterial({ color: 0x00d8ff, transparent: true, opacity: 0 });
+    const beamMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0 });
     const beamLine = new THREE.Line(beamGeo, beamMat);
     beamLine.frustumCulled = false;
     scene.add(beamLine);
     let beamTimer = 0;
 
-    // Expanding Ground/Air Shockwave Ring (Zero-GC)
-    const shockGeo = new THREE.TorusGeometry(1.5, 0.22, 10, 40);
+    const shockGeo = new THREE.TorusGeometry(1.5, 0.24, 10, 40);
     shockGeo.rotateX(Math.PI / 2);
     const shockMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0 });
     const shockMesh = new THREE.Mesh(shockGeo, shockMat);
     scene.add(shockMesh);
     let shockTimer = 0;
 
-    const particleCount = 200;
+    const particleCount = 220;
     const pPos = new Float32Array(particleCount * 3);
     const pVel = new Float32Array(particleCount * 3);
     const pLife = new Float32Array(particleCount);
@@ -502,14 +505,14 @@ export function SpatialLiquidScene({
       pMat.color.setHex(colorHex);
       for (let i = 0; i < particleCount; i++) {
         pPos[i * 3] = origin.x;
-        pPos[i * 3 + 1] = origin.y + 1.5;
+        pPos[i * 3 + 1] = origin.y + 1.8;
         pPos[i * 3 + 2] = origin.z;
         const theta = Math.random() * Math.PI * 2;
-        const speed = (10 + Math.random() * 24) * power;
+        const speed = (11 + Math.random() * 25) * power;
         pVel[i * 3] = Math.cos(theta) * speed;
         pVel[i * 3 + 1] = (Math.random() - 0.1) * speed;
         pVel[i * 3 + 2] = Math.sin(theta) * speed;
-        pLife[i] = 0.5 + Math.random() * 0.4;
+        pLife[i] = 0.5 + Math.random() * 0.42;
       }
       pGeo.attributes.position.needsUpdate = true;
     };
@@ -522,17 +525,55 @@ export function SpatialLiquidScene({
       shockTimer = 0.36;
     };
 
-    // 5. Build 5 AAA Open-World Stages (Swing Rings + Articulated Villain Squads + 2 Bosses + Finale Beacon)
+    // 5. Build All 8 Story Acts (Swing Rings + Syndicate + Electro + Rhino + Doc Ock + Goblin/Kraven + Symbiote Squad + VENOM!)
     const targetEntities: TargetEntity[] = [];
     const clickableMeshes: THREE.Object3D[] = [];
 
-    // Stage 0: 3 High-Altitude Aerial Web-Swing Slipstream Rings
-    const ringGeo = new THREE.TorusGeometry(4.6, 0.36, 14, 44);
+    const addVillainTarget = (
+      stage: number,
+      id: number,
+      label: string,
+      archetype: VillainArchetype,
+      coords: [number, number, number],
+      maxHits: number,
+      radius: number
+    ) => {
+      const rig = createVillainRig(archetype);
+      rig.root.position.set(coords[0], coords[1], coords[2]);
+      scene.add(rig.root);
+      const tIdx = targetEntities.length;
+      rig.root.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          child.userData.targetIdx = tIdx;
+          clickableMeshes.push(child);
+        }
+      });
+      targetEntities.push({
+        stage,
+        id,
+        label,
+        archetype,
+        active: true,
+        isVillain: true,
+        hitCount: 0,
+        maxHits,
+        radius,
+        basePos: new THREE.Vector3(coords[0], coords[1], coords[2]),
+        mesh: rig.root,
+        rig,
+        parryTimer: 1.6 + id * 0.85,
+        parryWindow: 0,
+        stunTimer: 0,
+      });
+    };
+
+    // Stage 0: 3 Slipstream Web-Swing Rings
+    const ringGeo = new THREE.TorusGeometry(4.6, 0.38, 14, 44);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x00d8ff });
     [
       [0, 22, 10],
-      [-7, 25, -24],
-      [7, 24, -60],
+      [-7, 25, -22],
+      [7, 24, -52],
     ].forEach((c, idx) => {
       const m = new THREE.Mesh(ringGeo, ringMat.clone());
       m.position.set(c[0], c[1], c[2]);
@@ -555,129 +596,42 @@ export function SpatialLiquidScene({
       });
     });
 
-    // Stage 1: 4 Articulated Villains guarding Suspension Bridge & Trapigo Plaza (3 Enforcers + 1 Shield Brute)
-    [
-      { coords: [-8, 7.2, -52], type: "brute" as const, label: "BRIDGE SHIELD BRUTE" },
-      { coords: [6, 7.2, -52], type: "enforcer" as const, label: "SYNTH ENFORCER 02" },
-      { coords: [-6, 3.2, -78], type: "enforcer" as const, label: "TRAPIGO RAIDER 03" },
-      { coords: [8, 3.2, -92], type: "enforcer" as const, label: "LATENCY TROOPER 04" },
-    ].forEach((cfg, idx) => {
-      const rig = createVillainRig(cfg.type);
-      rig.root.position.set(cfg.coords[0], cfg.coords[1], cfg.coords[2]);
-      scene.add(rig.root);
-      rig.root.traverse((child) => {
-        if ((child as THREE.Mesh).isMesh) {
-          child.userData.targetIdx = targetEntities.length;
-          clickableMeshes.push(child);
-        }
-      });
-      targetEntities.push({
-        stage: 1,
-        id: idx,
-        label: cfg.label,
-        active: true,
-        isVillain: true,
-        hitCount: 0,
-        maxHits: 1,
-        radius: 6.5,
-        basePos: new THREE.Vector3(cfg.coords[0], cfg.coords[1], cfg.coords[2]),
-        mesh: rig.root,
-        rig,
-        parryTimer: 1.8 + idx * 0.9,
-        parryWindow: 0,
-        stunTimer: 0,
-      });
-    });
+    // Stage 1: 4 Syndicate Enforcers on Bridge 1
+    addVillainTarget(1, 0, "SYNDICATE RAIDER 01", "enforcer", [-7, 7.2, -52], 1, 6.5);
+    addVillainTarget(1, 1, "SYNDICATE RAIDER 02", "enforcer", [7, 7.2, -52], 1, 6.5);
+    addVillainTarget(1, 2, "BRIDGE STRIKER 03", "enforcer", [-5, 3.2, -74], 1, 6.5);
+    addVillainTarget(1, 3, "AVENUE GUARD 04", "enforcer", [6, 3.2, -88], 1, 6.5);
 
-    // Stage 2: Mini-Boss — THE N+1 LATENCY PHANTOM (Winged Hovering Mech Boss, 4 Hits)
-    const phantomRig = createVillainRig("phantom");
-    phantomRig.root.position.set(0, 14, -134);
-    scene.add(phantomRig.root);
-    const phantomIdx = targetEntities.length;
-    phantomRig.root.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        child.userData.targetIdx = phantomIdx;
-        clickableMeshes.push(child);
-      }
-    });
-    targetEntities.push({
-      stage: 2,
-      id: 0,
-      label: "N+1 LATENCY PHANTOM",
-      active: true,
-      isVillain: true,
-      hitCount: 0,
-      maxHits: 4,
-      radius: 9.0,
-      basePos: new THREE.Vector3(0, 14, -134),
-      mesh: phantomRig.root,
-      rig: phantomRig,
-      parryTimer: 2.2,
-      parryWindow: 0,
-      stunTimer: 0,
-    });
+    // Stage 2: ELECTRO SURGE Boss (4 hits)
+    addVillainTarget(2, 0, "ELECTRO SURGE", "electro", [0, 14, -124], 4, 8.5);
 
-    // Stage 3: Final Boss — COLD-LAG MONOPOLY TITAN (Towering Koramangala Colossus, 6 Hits)
-    const titanRig = createVillainRig("titan");
-    titanRig.root.position.set(0, 7.2, -175); // Commanding center Bayfront Bridge & Plaza
-    scene.add(titanRig.root);
-    const titanIdx = targetEntities.length;
-    titanRig.root.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        child.userData.targetIdx = titanIdx;
-        clickableMeshes.push(child);
-      }
-    });
-    targetEntities.push({
-      stage: 3,
-      id: 0,
-      label: "COLD-LAG MONOPOLY TITAN",
-      active: true,
-      isVillain: true,
-      hitCount: 0,
-      maxHits: 6,
-      radius: 12.0,
-      basePos: new THREE.Vector3(0, 7.2, -175),
-      mesh: titanRig.root,
-      rig: titanRig,
-      parryTimer: 2.4,
-      parryWindow: 0,
-      stunTimer: 0,
-    });
+    // Stage 3: IRON RHINO Boss (5 hits)
+    addVillainTarget(3, 0, "IRON RHINO", "rhino", [0, 3.2, -158], 5, 9.5);
 
-    // Stage 4: Emerald LocalKart Kirana Satellite Beacon
-    const finaleBeacon = new THREE.Mesh(
-      new THREE.TorusGeometry(6.2, 0.45, 16, 48),
-      new THREE.MeshBasicMaterial({ color: 0x10b981 })
-    );
-    finaleBeacon.position.set(0, 32, -242);
-    finaleBeacon.userData.targetIdx = targetEntities.length;
-    scene.add(finaleBeacon);
-    clickableMeshes.push(finaleBeacon);
-    targetEntities.push({
-      stage: 4,
-      id: 0,
-      label: "EMERALD KIRANA SATELLITE",
-      active: true,
-      isVillain: false,
-      hitCount: 0,
-      maxHits: 1,
-      radius: 10.0,
-      basePos: new THREE.Vector3(0, 32, -242),
-      mesh: finaleBeacon,
-      parryTimer: 99,
-      parryWindow: 0,
-      stunTimer: 0,
-    });
+    // Stage 4: DOC OCTO-ARM Boss (5 hits, 4 Mechanical Tentacles on Bridge 2!)
+    addVillainTarget(4, 0, "DOC OCTO-ARM", "ock", [0, 7.2, -175], 5, 9.0);
 
-    // Story Mode Camera Rail spanning expanded metropolis
+    // Stage 5: SKY GOBLIN (glider) + KRAVEN HUNTER Duo
+    addVillainTarget(5, 0, "SKY GOBLIN", "goblin", [-7, 21, -206], 2, 8.0);
+    addVillainTarget(5, 1, "KRAVEN HUNTER", "kraven", [7, 3.2, -214], 2, 7.5);
+
+    // Stage 6: 3 Symbiote Hunters in Koramangala Znow Plaza
+    addVillainTarget(6, 0, "SYMBIOTE SPAWN 01", "enforcer", [-8, 3.2, -242], 2, 6.5);
+    addVillainTarget(6, 1, "SYMBIOTE SPAWN 02", "enforcer", [8, 3.2, -248], 2, 6.5);
+    addVillainTarget(6, 2, "SYMBIOTE ALPHA 03", "kraven", [0, 3.2, -258], 2, 7.0);
+
+    // Stage 7: VENOM · SYMBIOTE OVERLORD Final Showdown (8 Heavy Hits on Bridge 3!)
+    const venomIdx = targetEntities.length;
+    addVillainTarget(7, 0, "VENOM · SYMBIOTE OVERLORD", "venom", [0, 7.2, -295], 8, 12.0);
+
+    // Story Mode Camera Curve spanning full 8-act metropolis
     const camCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 24, 58),
-      new THREE.Vector3(10, 20, -10),
-      new THREE.Vector3(-12, 22, -68),
-      new THREE.Vector3(11, 25, -130),
-      new THREE.Vector3(-8, 28, -185),
-      new THREE.Vector3(0, 34, -238),
+      new THREE.Vector3(10, 20, -25),
+      new THREE.Vector3(-12, 22, -110),
+      new THREE.Vector3(11, 25, -180),
+      new THREE.Vector3(-8, 28, -245),
+      new THREE.Vector3(0, 34, -305),
     ]);
 
     const raycaster = new THREE.Raycaster();
@@ -690,68 +644,68 @@ export function SpatialLiquidScene({
 
     const applyDamage = (
       t: TargetEntity,
-      damage: number,
+      baseDamage: number,
       zipStrike: boolean,
       isParryCounter = false,
       isFinisher = false
     ) => {
       if (!t.active) return;
       const s = stateRef.current;
+      const symbioteBoost = s.symbioteMode && !isParryCounter && !isFinisher ? 2 : 1;
+      const damage = baseDamage * symbioteBoost;
 
       if (zipStrike) {
-        // Shoot visible Web-Zip beam & propel Hero toward villain in flying strike pose!
         beamPositions[0] = s.swingState.pos.x;
         beamPositions[1] = s.swingState.pos.y + 1.5;
         beamPositions[2] = s.swingState.pos.z;
         beamPositions[3] = t.mesh.position.x;
-        beamPositions[4] = t.mesh.position.y + 2.2;
+        beamPositions[4] = t.mesh.position.y + 2.4;
         beamPositions[5] = t.mesh.position.z;
         beamGeo.attributes.position.needsUpdate = true;
-        beamMat.color.setHex(isFinisher ? 0xf59e0b : isParryCounter ? 0x10b981 : 0x38bdf8);
+        beamMat.color.setHex(
+          isFinisher ? 0xf59e0b : s.symbioteMode ? 0xa855f7 : isParryCounter ? 0x10b981 : 0x38bdf8
+        );
         beamMat.opacity = 1;
         beamTimer = 0.24;
 
-        // Home hero into combat proximity cleanly
         s.swingState.attached = false;
         s.swingState.strikeDashTimer = 0.22;
         s.swingState.strikeTarget.set(
           t.mesh.position.x,
           Math.max(t.mesh.position.y + 1.2, 4),
-          t.mesh.position.z + (t.stage === 3 ? 9.5 : 5.5)
+          t.mesh.position.z + (t.stage === 7 ? 10.5 : 5.5)
         );
         const dx = t.mesh.position.x - s.swingState.pos.x;
         const dz = t.mesh.position.z - s.swingState.pos.z;
-        if (Math.hypot(dx, dz) > 1) {
-          s.swingState.yaw = Math.atan2(-dx, -dz);
-        }
-        s.poseStrikeTimer = 0.35;
+        if (Math.hypot(dx, dz) > 1) s.swingState.yaw = Math.atan2(-dx, -dz);
+        s.poseStrikeTimer = 0.36;
       }
 
       t.hitCount = Math.min(t.maxHits, t.hitCount + damage);
       s.comboCount += isFinisher ? 3 : isParryCounter ? 2 : 1;
-      s.focusPct = isFinisher ? 0 : Math.min(100, s.focusPct + (isParryCounter ? 40 : 25));
+      s.focusPct = isFinisher ? 0 : Math.min(100, s.focusPct + (isParryCounter ? 40 : s.symbioteMode ? 32 : 25));
       if (isParryCounter) {
-        s.heroHpPct = Math.min(100, s.heroHpPct + 15);
+        s.heroHpPct = Math.min(100, s.heroHpPct + 16);
         t.stunTimer = 2.6;
         t.parryWindow = 0;
         s.slowMoTimer = 0.45;
       } else if (isFinisher) {
         s.slowMoTimer = 0.32;
       }
-      s.shakeTimer = isFinisher ? 0.3 : 0.16;
+      s.shakeTimer = isFinisher ? 0.32 : 0.16;
 
       if (t.hitCount >= t.maxHits) {
         t.active = false;
         t.mesh.visible = false;
         spawnBurst(
           t.mesh.position,
-          isFinisher ? 0xf59e0b : t.stage === 4 ? 0x10b981 : 0xf43f5e,
-          isFinisher ? 1.5 : 1.0
+          isFinisher ? 0xf59e0b : s.symbioteMode ? 0xa855f7 : t.stage === 7 ? 0x10b981 : 0xf43f5e,
+          isFinisher ? 1.55 : 1.05
         );
-        triggerShockwave(t.mesh.position, isFinisher ? 0xf59e0b : 0x38bdf8);
+        triggerShockwave(t.mesh.position, isFinisher ? 0xf59e0b : s.symbioteMode ? 0xa855f7 : 0x38bdf8);
       } else {
-        spawnBurst(t.mesh.position, isParryCounter ? 0x10b981 : 0xfbbf24, 0.75);
-        triggerShockwave(t.mesh.position, 0xfbbf24);
+        spawnBurst(t.mesh.position, isParryCounter ? 0x10b981 : s.symbioteMode ? 0xc084fc : 0xfbbf24, 0.8);
+        triggerShockwave(t.mesh.position, s.symbioteMode ? 0xa855f7 : 0xfbbf24);
         if (t.rig) {
           t.rig.torso.rotation.x = -0.45;
           setTimeout(() => {
@@ -761,16 +715,23 @@ export function SpatialLiquidScene({
       }
 
       const stageTargets = targetEntities.filter((x) => x.stage === t.stage);
-      const isBossStage = t.stage === 2 || t.stage === 3;
-      const clearedInStage = isBossStage
-        ? t.hitCount
-        : stageTargets.filter((x) => !x.active).length;
-      const stageTotal = isBossStage ? t.maxHits : stageTargets.length;
+      const isSingleBoss = t.stage === 2 || t.stage === 3 || t.stage === 4 || t.stage === 7;
+      const clearedInStage = isSingleBoss ? t.hitCount : stageTargets.filter((x) => !x.active).length;
+      const stageTotal = isSingleBoss ? t.maxHits : stageTargets.length;
       const stageCompleted = stageTargets.every((x) => !x.active);
-      const titanEntity = targetEntities[titanIdx];
-      const bossHpPct = titanEntity
-        ? Math.max(0, Math.round(((titanEntity.maxHits - titanEntity.hitCount) / titanEntity.maxHits) * 100))
-        : 0;
+
+      const bossHpPct = isSingleBoss
+        ? Math.max(0, Math.round(((t.maxHits - t.hitCount) / t.maxHits) * 100))
+        : targetEntities[venomIdx]
+          ? Math.max(
+              0,
+              Math.round(
+                ((targetEntities[venomIdx].maxHits - targetEntities[venomIdx].hitCount) /
+                  targetEntities[venomIdx].maxHits) *
+                  100
+              )
+            )
+          : 0;
 
       s.onMissionEvent?.({
         missionIndex: t.stage,
@@ -817,7 +778,7 @@ export function SpatialLiquidScene({
 
       if (isFinisher) {
         const target = getNearestTarget(s.activeMissionIdx);
-        if (target) applyDamage(target, 3, true, false, true);
+        if (target) applyDamage(target, 4, true, false, true);
         return;
       }
 
@@ -886,7 +847,6 @@ export function SpatialLiquidScene({
     const onContextMenu = (e: MouseEvent) => {
       if (stateRef.current.freeRoam) e.preventDefault();
     };
-
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
@@ -932,11 +892,16 @@ export function SpatialLiquidScene({
       const dt = rawDt * timeScale;
 
       if (s.theme !== lastAppliedTheme) applyLightingPreset(s.theme);
+      if (s.symbioteMode !== s.prevSymbioteMode) {
+        s.prevSymbioteMode = s.symbioteMode;
+        heroRig.setSymbioteMode(s.symbioteMode);
+        trailMat.color.setHex(s.symbioteMode ? 0xa855f7 : 0x38bdf8);
+      }
+
       if (skyUniforms["time"] && !reducedMotion) skyUniforms["time"].value = elapsed;
       if (!reducedMotion) water.material.uniforms["time"].value += dt * 0.6;
       s.mouseSmooth.lerp(s.mouseTarget, 0.08);
 
-      // Process Reset & Combat Queues cleanly
       if (s.pendingResetStage !== null) {
         const fromStage = s.pendingResetStage;
         s.pendingResetStage = null;
@@ -963,7 +928,7 @@ export function SpatialLiquidScene({
         fireAttack(false, true);
       }
 
-      // Villain AI & Parry Warning Window Tick
+      // Update Rogues Gallery & Venom AI
       let anyParryWindow = false;
       targetEntities.forEach((te) => {
         if (!s.campaignActive) {
@@ -979,35 +944,39 @@ export function SpatialLiquidScene({
         }
 
         const rig = te.rig!;
-        // Face hero dynamically
         const dx = s.swingState.pos.x - te.mesh.position.x;
         const dz = s.swingState.pos.z - te.mesh.position.z;
         te.mesh.rotation.y = Math.atan2(dx, dz);
 
+        if (te.archetype === "goblin" || te.archetype === "electro") {
+          te.mesh.position.y = te.basePos.y + Math.sin(elapsed * 2.2 + te.id) * 1.8;
+        }
+
+        const stunned = te.stunTimer > 0;
+        if (!reducedMotion) animateVillainRig(rig, elapsed, te.id, stunned);
+
         if (te.stage === s.activeMissionIdx) {
-          if (te.stunTimer > 0) {
+          if (stunned) {
             te.stunTimer = Math.max(0, te.stunTimer - dt);
             rig.telegraphRing.visible = false;
             rig.coreMat.emissiveIntensity = 0.4;
           } else {
-            rig.coreMat.emissiveIntensity = 1.6;
+            rig.coreMat.emissiveIntensity = 1.65;
             te.parryTimer -= dt;
             if (te.parryTimer <= 0 && te.parryWindow <= 0) {
               te.parryWindow = 1.35;
-              te.parryTimer = te.stage === 3 ? 3.2 : 4.2;
+              te.parryTimer = te.stage === 7 ? 2.9 : 4.0;
             }
             if (te.parryWindow > 0) {
               te.parryWindow = Math.max(0, te.parryWindow - dt);
               anyParryWindow = true;
               rig.telegraphRing.visible = true;
-              const ringPulse = 1 + Math.sin(elapsed * 22) * 0.22;
-              rig.telegraphRing.scale.setScalar(ringPulse);
+              rig.telegraphRing.scale.setScalar(1 + Math.sin(elapsed * 22) * 0.22);
               rig.rightArm.rotation.x = -1.9;
-              if (te.parryWindow === 0 && s.swingState.pos.distanceTo(te.mesh.position) < 16) {
-                // Villain attack grazes hero if close and un-parried
-                s.heroHpPct = Math.max(25, s.heroHpPct - 10);
+              if (te.parryWindow === 0 && s.swingState.pos.distanceTo(te.mesh.position) < 17) {
+                s.heroHpPct = Math.max(20, s.heroHpPct - (te.stage === 7 ? 14 : 10));
                 s.comboCount = 0;
-                s.shakeTimer = 0.14;
+                s.shakeTimer = 0.16;
               }
             } else {
               rig.telegraphRing.visible = false;
@@ -1015,10 +984,6 @@ export function SpatialLiquidScene({
               rig.rightArm.rotation.x = walk * 0.5;
               rig.leftArm.rotation.x = -walk * 0.5;
             }
-          }
-          if (rig.shieldOrb && !reducedMotion) {
-            rig.shieldOrb.rotation.y = elapsed * 1.2;
-            rig.shieldOrb.rotation.x = elapsed * 0.7;
           }
         }
       });
@@ -1065,7 +1030,6 @@ export function SpatialLiquidScene({
           );
         }
 
-        // Update 3D Articulated Cyber-Spider Hero Mesh & Pose
         heroRig.root.visible = true;
         heroRig.root.position.copy(s.swingState.pos);
         heroRig.root.rotation.set(s.swingState.pitch, s.swingState.yaw, s.swingState.roll, "YXZ");
@@ -1083,7 +1047,6 @@ export function SpatialLiquidScene({
                   : "idle";
         animateHeroRig(heroRig, mode, elapsed, s.swingState.glideDeployed ? 1 : 0);
 
-        // Update 3D Silk Web Tether Line during Pendulum Swing!
         if (s.swingState.attached) {
           heroRig.rightHandTip.getWorldPosition(_wristWorld);
           silkPositions[0] = _wristWorld.x;
@@ -1098,7 +1061,6 @@ export function SpatialLiquidScene({
           silkLine.visible = false;
         }
 
-        // Wingtip Slipstream Contrails
         const showTrails = s.swingState.attached || s.swingState.glideDeployed || hSpeed > 18;
         leftTrailLine.visible = showTrails;
         rightTrailLine.visible = showTrails;
@@ -1123,7 +1085,6 @@ export function SpatialLiquidScene({
           rightTrailGeo.attributes.position.needsUpdate = true;
         }
 
-        // Dynamic Speed Camera + Insomniac FOV Widening + Impact Shake
         const camBack = 9.5 + Math.min(hSpeed * 0.14, 7.5);
         _v1.set(Math.sin(s.swingState.yaw) * camBack, 3.8 + s.swingState.pitch * 3.2, Math.cos(s.swingState.yaw) * camBack);
         _camDesired.copy(s.swingState.pos).add(_v1);
@@ -1145,7 +1106,6 @@ export function SpatialLiquidScene({
           camera.updateProjectionMatrix();
         }
 
-        // Proximity Ring / Satellite Fly-Through Capture
         if (s.campaignActive) {
           for (const te of targetEntities) {
             if (te.active && te.stage === s.activeMissionIdx && !te.isVillain) {
@@ -1192,7 +1152,6 @@ export function SpatialLiquidScene({
         );
       }
 
-      // Beams, Shockwave & Particles Decay
       if (beamTimer > 0) {
         beamTimer = Math.max(0, beamTimer - rawDt);
         beamMat.opacity = beamTimer / 0.24;
@@ -1224,9 +1183,8 @@ export function SpatialLiquidScene({
       if (anyBurst) pGeo.attributes.position.needsUpdate = true;
 
       if (!reducedMotion) {
-        cityHalo.rotation.y = elapsed * 0.16;
-        cityHalo.rotation.x = Math.sin(elapsed * 0.25) * 0.15;
-        cityAssets.updateDynamicTraffic(dt, elapsed);
+        cityHalo.rotation.z = elapsed * 0.4;
+        cityAssets.updateDynamicTraffic(dt, elapsed, camera.position);
       }
 
       if (elapsed - lastTelemetryPush > 0.08) {
@@ -1238,7 +1196,7 @@ export function SpatialLiquidScene({
         const waypoints: ProjectedWaypoint[] = s.campaignActive
           ? missionTargets.map((mt) => {
               _v1.copy(mt.mesh.position);
-              if (mt.isVillain) _v1.y += mt.stage === 3 ? 9 : 4.2;
+              if (mt.isVillain) _v1.y += mt.stage === 7 ? 9.5 : 4.5;
               const distMeters = Math.round(camera.position.distanceTo(_v1) * 2.5);
               _v1.project(camera);
               const inFront = _v1.z < 1 && _v1.z > -1;
@@ -1246,16 +1204,16 @@ export function SpatialLiquidScene({
               const yPct = (-_v1.y * 0.5 + 0.5) * 100;
               return {
                 id: `m-${mt.stage}-${mt.id}`,
-                sectionId: CITY_LANDMARKS[mt.stage]?.sectionId || "spawn",
+                sectionId: CITY_LANDMARKS[Math.min(mt.stage, CITY_LANDMARKS.length - 1)]?.sectionId || "spawn",
                 title: mt.parryWindow > 0 ? `PARRY [R]! · ${mt.label}` : mt.label,
                 subtitle: mt.isVillain ? "[F] Zip-Strike" : "Swing Through",
-                trackKey: CITY_LANDMARKS[mt.stage]?.trackKey || "01-spawn-intro",
+                trackKey: "01-spawn-intro",
                 xp: mt.isVillain ? "VILLAIN" : "GATE",
                 xPct,
                 yPct,
                 distMeters,
                 visible: inFront && xPct >= 5 && xPct <= 95 && yPct >= 14 && yPct <= 84,
-                color: mt.stage === 1 || mt.stage === 3 ? "amber" : mt.stage === 4 ? "emerald" : "cyan",
+                color: mt.stage >= 6 ? "emerald" : mt.stage >= 3 ? "amber" : "cyan",
                 isMissionTarget: true,
                 isParrying: mt.parryWindow > 0,
               };

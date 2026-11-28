@@ -10,6 +10,7 @@ interface CityWaypointsOverlayProps {
   activeMissionCodename?: string;
   swinging?: boolean;
   parryWindowActive?: boolean;
+  symbioteMode?: boolean;
   focusPct?: number;
   speedKmh: number;
   waypoints: ProjectedWaypoint[];
@@ -17,6 +18,7 @@ interface CityWaypointsOverlayProps {
   onFirePulse?: () => void;
   onParry?: () => void;
   onFinisher?: () => void;
+  onToggleSymbiote?: () => void;
   onSwingStart?: () => void;
   onSwingEnd?: () => void;
   onExitFreeRoam: () => void;
@@ -54,6 +56,7 @@ export function CityWaypointsOverlay({
   activeMissionCodename,
   swinging = false,
   parryWindowActive = false,
+  symbioteMode = false,
   focusPct = 25,
   speedKmh,
   waypoints,
@@ -61,6 +64,7 @@ export function CityWaypointsOverlay({
   onFirePulse,
   onParry,
   onFinisher,
+  onToggleSymbiote,
   onSwingStart,
   onSwingEnd,
   onExitFreeRoam,
@@ -288,13 +292,29 @@ export function CityWaypointsOverlay({
           )}
 
           {campaignActive && (
-            <button
-              type="button"
-              onClick={onExitFreeRoam}
-              className="font-mono-tech mt-1.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded border border-cyan-400/50 bg-cyan-400/15 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-400/30"
-            >
-              <Navigation className="h-3 w-3" /> [V] RETURN TO STORY MODE
-            </button>
+            <div className="mt-1.5 flex flex-col gap-1.5">
+              {onToggleSymbiote && (
+                <button
+                  type="button"
+                  id="hud-symbiote-btn"
+                  onClick={onToggleSymbiote}
+                  className={`font-mono-tech flex w-full cursor-pointer items-center justify-center gap-1.5 rounded py-1 text-[10px] font-black transition-all ${
+                    symbioteMode
+                      ? "border border-purple-300 bg-gradient-to-r from-purple-700 to-fuchsia-600 text-white shadow-[0_0_20px_#a855f7]"
+                      : "border border-purple-400/50 bg-purple-950/60 text-purple-200 hover:bg-purple-800/60"
+                  }`}
+                >
+                  <span>[B] {symbioteMode ? "SYMBIOTE SUIT ACTIVE (2X)" : "ACTIVATE SYMBIOTE SUIT"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onExitFreeRoam}
+                className="font-mono-tech flex w-full cursor-pointer items-center justify-center gap-1.5 rounded border border-cyan-400/50 bg-cyan-400/15 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-400/30"
+              >
+                <Navigation className="h-3 w-3" /> [V] RETURN TO STORY MODE
+              </button>
+            </div>
           )}
         </div>
       </div>

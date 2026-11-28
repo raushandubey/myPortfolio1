@@ -6,7 +6,9 @@ export type VoiceTrackKey =
   | "03-world2-internships"
   | "04-world2-systems"
   | "05-world3-znow"
-  | "06-world3-localkart-gate";
+  | "06-world3-localkart-gate"
+  | "07-symbiote-siege"
+  | "08-venom-showdown";
 
 export interface LoreItem {
   era: string;
