@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { Water } from "three/examples/jsm/objects/Water.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { VoiceTrackKey, WorldId } from "@/data/portfolioData";
 import { buildExpandedBengaluruCity } from "@/engine/cityGenerator";
 import {
@@ -335,8 +339,11 @@ export function SpatialLiquidScene({
       return;
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    renderer.setPixelRatio(dpr);
     renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.72;
     renderer.domElement.className = "h-full w-full block";
@@ -345,12 +352,28 @@ export function SpatialLiquidScene({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const fog = new THREE.FogExp2(0x090f20, 0.003);
+    const fog = new THREE.FogExp2(0x090f20, 0.0028);
     scene.fog = fog;
 
     const camera = new THREE.PerspectiveCamera(58, window.innerWidth / Math.max(window.innerHeight, 1), 0.5, 1600);
 
-    // 1. Cyber-Dusk Sky + Reflective Canal Water
+    // 1. Cinema Post-Processing: RenderPass -> Optical UnrealBloomPass -> ACES OutputPass
+    const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(dpr);
+    composer.setSize(window.innerWidth, window.innerHeight);
+    const renderPass = new RenderPass(scene, camera);
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.42, // Subtle real-world optical bloom strength
+      0.55, // Radius
+      0.82 // Threshold: only genuine bright headlights, lamps, beacons & plasma glow
+    );
+    const outputPass = new OutputPass();
+    composer.addPass(renderPass);
+    composer.addPass(bloomPass);
+    composer.addPass(outputPass);
+
+    // 2. Atmospheric Sky + Reflective Bayfront Water + Shadowing Twilight Sun
     const sky = new Sky();
     sky.scale.setScalar(5500);
     scene.add(sky);
@@ -373,18 +396,28 @@ export function SpatialLiquidScene({
       sunDirection: new THREE.Vector3(),
       sunColor: 0xfdba74,
       waterColor: 0x051326,
-      distortionScale: 1.9,
+      distortionScale: 1.85,
       fog: true,
     });
     water.rotation.x = -Math.PI / 2;
     water.position.set(0, 0, -155);
     scene.add(water);
 
-    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 1.1);
-    const sunLight = new THREE.DirectionalLight(0xfef3c7, 2.2);
-    const cityRimLight = new THREE.DirectionalLight(0x38bdf8, 1.4);
+    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 1.15);
+    const sunLight = new THREE.DirectionalLight(0xfef3c7, 2.3);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(1024, 1024);
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 380;
+    sunLight.shadow.camera.left = -95;
+    sunLight.shadow.camera.right = 95;
+    sunLight.shadow.camera.top = 95;
+    sunLight.shadow.camera.bottom = -95;
+    sunLight.shadow.bias = -0.0005;
+
+    const cityRimLight = new THREE.DirectionalLight(0x38bdf8, 1.35);
     cityRimLight.position.set(-40, 60, -150);
-    scene.add(hemiLight, sunLight, cityRimLight);
+    scene.add(hemiLight, sunLight, sunLight.target, cityRimLight);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     let envRT: THREE.WebGLRenderTarget | null = null;
@@ -392,34 +425,35 @@ export function SpatialLiquidScene({
     let lastAppliedTheme: "light" | "dark" | null = null;
 
     const applyLightingPreset = (currentTheme: "light" | "dark") => {
-      const elev = currentTheme === "light" ? 8.5 : 1.1;
+      const elev = currentTheme === "light" ? 8.5 : 1.15;
       const phi = THREE.MathUtils.degToRad(90 - elev);
       const theta = THREE.MathUtils.degToRad(188);
       sunVec.setFromSphericalCoords(1, phi, theta);
       skyUniforms["sunPosition"].value.copy(sunVec);
-      sunLight.position.copy(sunVec).multiplyScalar(150);
       water.material.uniforms["sunDirection"].value.copy(sunVec).normalize();
 
       if (currentTheme === "light") {
-        renderer.toneMappingExposure = 0.88;
+        renderer.toneMappingExposure = 0.85;
         skyUniforms["rayleigh"].value = 1.9;
         skyUniforms["turbidity"].value = 4.6;
         fog.color.setHex(0x9fb8d6);
-        fog.density = 0.0026;
+        fog.density = 0.0024;
         water.material.uniforms["waterColor"].value.setHex(0x0c4a6e);
         water.material.uniforms["sunColor"].value.setHex(0xffffff);
         hemiLight.intensity = 1.5;
         sunLight.intensity = 2.6;
+        bloomPass.strength = 0.25;
       } else {
-        renderer.toneMappingExposure = 0.7;
-        skyUniforms["rayleigh"].value = 3.6;
-        skyUniforms["turbidity"].value = 10.5;
-        fog.color.setHex(0x080e20);
-        fog.density = 0.003;
+        renderer.toneMappingExposure = 0.72;
+        skyUniforms["rayleigh"].value = 3.5;
+        skyUniforms["turbidity"].value = 10.0;
+        fog.color.setHex(0x070c1a);
+        fog.density = 0.0028;
         water.material.uniforms["waterColor"].value.setHex(0x051324);
         water.material.uniforms["sunColor"].value.setHex(0xf97316);
-        hemiLight.intensity = 0.98;
-        sunLight.intensity = 1.9;
+        hemiLight.intensity = 1.05;
+        sunLight.intensity = 2.0;
+        bloomPass.strength = 0.42;
       }
 
       if (skyUniforms["showSunDisc"]) skyUniforms["showSunDisc"].value = 0.0;
@@ -432,17 +466,17 @@ export function SpatialLiquidScene({
     };
     applyLightingPreset(stateRef.current.theme);
 
-    // 2. Real-World Open Bengaluru City (Wet Asphalt Crosswalks + Traffic Lights + Metro + Rain)
+    // 3. Expanded PBR Real-World Metropolis
     const cityAssets = buildExpandedBengaluruCity(scene);
 
-    // Overhead Emerald/Cyan Geohash Satellite Ring over Bayfront Venom Citadel
+    // Overhead Emerald/Cyan Geohash Satellite Ring above Citadel
     const haloGeo = new THREE.TorusGeometry(9.0, 0.55, 20, 80);
     const haloMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
     const cityHalo = new THREE.Mesh(haloGeo, haloMat);
     cityHalo.position.set(0, 38, -315);
     scene.add(cityHalo);
 
-    // 3. Articulated Sculpted Spider-Man Hero + Wingtip Slipstream Contrails
+    // 4. Sculpted Anatomical Spider-Man + Contrails
     const heroRig = createSpiderHeroRig();
     heroRig.root.visible = false;
     scene.add(heroRig.root);
@@ -463,7 +497,7 @@ export function SpatialLiquidScene({
     rightTrailLine.visible = false;
     scene.add(leftTrailLine, rightTrailLine);
 
-    // 4. Pooled Silk Web Line, Strike Tether, Shockwave & Spark Pool
+    // 5. Pooled Silk Tether, Web-Strike Beam, Shockwave Ring & Spark Bursts
     const silkPositions = new Float32Array(6);
     const silkGeo = new THREE.BufferGeometry();
     silkGeo.setAttribute("position", new THREE.BufferAttribute(silkPositions, 3));
@@ -525,7 +559,7 @@ export function SpatialLiquidScene({
       shockTimer = 0.36;
     };
 
-    // 5. Build All 8 Story Acts (Swing Rings + Syndicate + Electro + Rhino + Doc Ock + Goblin/Kraven + Symbiote Squad + VENOM!)
+    // 6. All 8 Story Acts
     const targetEntities: TargetEntity[] = [];
     const clickableMeshes: THREE.Object3D[] = [];
 
@@ -567,7 +601,6 @@ export function SpatialLiquidScene({
       });
     };
 
-    // Stage 0: 3 Slipstream Web-Swing Rings
     const ringGeo = new THREE.TorusGeometry(4.6, 0.38, 14, 44);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x00d8ff });
     [
@@ -596,35 +629,22 @@ export function SpatialLiquidScene({
       });
     });
 
-    // Stage 1: 4 Syndicate Enforcers on Bridge 1
     addVillainTarget(1, 0, "SYNDICATE RAIDER 01", "enforcer", [-7, 7.2, -52], 1, 6.5);
     addVillainTarget(1, 1, "SYNDICATE RAIDER 02", "enforcer", [7, 7.2, -52], 1, 6.5);
     addVillainTarget(1, 2, "BRIDGE STRIKER 03", "enforcer", [-5, 3.2, -74], 1, 6.5);
     addVillainTarget(1, 3, "AVENUE GUARD 04", "enforcer", [6, 3.2, -88], 1, 6.5);
-
-    // Stage 2: ELECTRO SURGE Boss (4 hits)
     addVillainTarget(2, 0, "ELECTRO SURGE", "electro", [0, 14, -124], 4, 8.5);
-
-    // Stage 3: IRON RHINO Boss (5 hits)
     addVillainTarget(3, 0, "IRON RHINO", "rhino", [0, 3.2, -158], 5, 9.5);
-
-    // Stage 4: DOC OCTO-ARM Boss (5 hits, 4 Mechanical Tentacles on Bridge 2!)
     addVillainTarget(4, 0, "DOC OCTO-ARM", "ock", [0, 7.2, -175], 5, 9.0);
-
-    // Stage 5: SKY GOBLIN (glider) + KRAVEN HUNTER Duo
     addVillainTarget(5, 0, "SKY GOBLIN", "goblin", [-7, 21, -206], 2, 8.0);
     addVillainTarget(5, 1, "KRAVEN HUNTER", "kraven", [7, 3.2, -214], 2, 7.5);
-
-    // Stage 6: 3 Symbiote Hunters in Koramangala Znow Plaza
     addVillainTarget(6, 0, "SYMBIOTE SPAWN 01", "enforcer", [-8, 3.2, -242], 2, 6.5);
     addVillainTarget(6, 1, "SYMBIOTE SPAWN 02", "enforcer", [8, 3.2, -248], 2, 6.5);
     addVillainTarget(6, 2, "SYMBIOTE ALPHA 03", "kraven", [0, 3.2, -258], 2, 7.0);
 
-    // Stage 7: VENOM · SYMBIOTE OVERLORD Final Showdown (8 Heavy Hits on Bridge 3!)
     const venomIdx = targetEntities.length;
     addVillainTarget(7, 0, "VENOM · SYMBIOTE OVERLORD", "venom", [0, 7.2, -295], 8, 12.0);
 
-    // Story Mode Camera Curve spanning full 8-act metropolis
     const camCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 24, 58),
       new THREE.Vector3(10, 20, -25),
@@ -671,9 +691,9 @@ export function SpatialLiquidScene({
         s.swingState.attached = false;
         s.swingState.strikeDashTimer = 0.22;
         s.swingState.strikeTarget.set(
-          t.mesh.position.x,
+          t.mesh.position.x - 2.2,
           Math.max(t.mesh.position.y + 1.2, 4),
-          t.mesh.position.z + (t.stage === 7 ? 10.5 : 5.5)
+          t.mesh.position.z + (t.stage === 7 ? 11.5 : 6.5)
         );
         const dx = t.mesh.position.x - s.swingState.pos.x;
         const dz = t.mesh.position.z - s.swingState.pos.z;
@@ -859,6 +879,8 @@ export function SpatialLiquidScene({
       camera.aspect = window.innerWidth / Math.max(window.innerHeight, 1);
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+      composer.setSize(window.innerWidth, window.innerHeight);
+      bloomPass.resolution.set(window.innerWidth, window.innerHeight);
     };
 
     onScroll();
@@ -928,7 +950,6 @@ export function SpatialLiquidScene({
         fireAttack(false, true);
       }
 
-      // Update Rogues Gallery & Venom AI
       let anyParryWindow = false;
       targetEntities.forEach((te) => {
         if (!s.campaignActive) {
@@ -961,7 +982,7 @@ export function SpatialLiquidScene({
             rig.telegraphRing.visible = false;
             rig.coreMat.emissiveIntensity = 0.4;
           } else {
-            rig.coreMat.emissiveIntensity = 1.65;
+            rig.coreMat.emissiveIntensity = 1.5;
             te.parryTimer -= dt;
             if (te.parryTimer <= 0 && te.parryWindow <= 0) {
               te.parryWindow = 1.35;
@@ -1085,8 +1106,14 @@ export function SpatialLiquidScene({
           rightTrailGeo.attributes.position.needsUpdate = true;
         }
 
-        const camBack = 9.5 + Math.min(hSpeed * 0.14, 7.5);
-        _v1.set(Math.sin(s.swingState.yaw) * camBack, 3.8 + s.swingState.pitch * 3.2, Math.cos(s.swingState.yaw) * camBack);
+        // Insomniac Over-The-Shoulder Action Camera so Spider-Man + Villains frame cleanly!
+        const camBack = 7.8 + Math.min(hSpeed * 0.14, 7.0);
+        const shoulderOffset = 1.65;
+        _v1.set(
+          Math.sin(s.swingState.yaw) * camBack - Math.cos(s.swingState.yaw) * shoulderOffset,
+          3.4 + s.swingState.pitch * 2.8,
+          Math.cos(s.swingState.yaw) * camBack + Math.sin(s.swingState.yaw) * shoulderOffset
+        );
         _camDesired.copy(s.swingState.pos).add(_v1);
         _camDesired.y = Math.max(_camDesired.y, 2.8);
         if (s.shakeTimer > 0) {
@@ -1097,7 +1124,7 @@ export function SpatialLiquidScene({
 
         _lookTarget
           .copy(s.swingState.pos)
-          .add(_v2.set(-Math.sin(s.swingState.yaw) * 14, 2.0, -Math.cos(s.swingState.yaw) * 14));
+          .add(_v2.set(-Math.sin(s.swingState.yaw) * 14, 2.2, -Math.cos(s.swingState.yaw) * 14));
         camera.lookAt(_lookTarget);
 
         const targetFov = 58 + Math.min(hSpeed * 0.36, 18);
@@ -1151,6 +1178,10 @@ export function SpatialLiquidScene({
           Math.atan2(_lookTarget.x - camera.position.x, camera.position.z - _lookTarget.z)
         );
       }
+
+      // Track Directional Shadow Frustum around active Camera Region
+      sunLight.target.position.set(camera.position.x, 0, camera.position.z - 60);
+      sunLight.position.copy(sunLight.target.position).addScaledVector(sunVec, 150);
 
       if (beamTimer > 0) {
         beamTimer = Math.max(0, beamTimer - rawDt);
@@ -1252,7 +1283,7 @@ export function SpatialLiquidScene({
         });
       }
 
-      renderer.render(scene, camera);
+      composer.render();
     };
 
     animate();
@@ -1287,6 +1318,8 @@ export function SpatialLiquidScene({
       trailMat.dispose();
       pGeo.dispose();
       pMat.dispose();
+      bloomPass.dispose();
+      composer.dispose();
       renderer.dispose();
     };
   }, []);
