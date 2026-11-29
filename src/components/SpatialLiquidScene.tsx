@@ -22,6 +22,7 @@ import {
   createSpiderHeroRig,
   createVillainRig,
   type ArticulatedVillainRig,
+  type HeroAttackStyle,
   type VillainArchetype,
 } from "@/engine/characterRigs";
 import { loadCityGlbPack } from "@/engine/glbAssets";
@@ -43,6 +44,15 @@ export interface ProjectedWaypoint {
   isParrying?: boolean;
 }
 
+export interface CombatPopup {
+  id: number;
+  text: string;
+  tone: "gold" | "purple" | "emerald" | "rose" | "cyan";
+  xPct: number;
+  yPct: number;
+  alpha: number;
+}
+
 export interface CityTelemetry {
   speedKmh: number;
   altitudeM: number;
@@ -52,6 +62,8 @@ export interface CityTelemetry {
   focusPct: number;
   heroHpPct: number;
   waypoints: ProjectedWaypoint[];
+  combatPopups?: CombatPopup[];
+  combatFlash?: "none" | "damage" | "parry" | "finisher" | "symbiote";
 }
 
 export interface MissionProgressEvent {
@@ -95,12 +107,15 @@ interface TargetEntity {
   hitCount: number;
   maxHits: number;
   radius: number;
+  baseScale: number;
   basePos: THREE.Vector3;
+  knockVel: THREE.Vector3;
   mesh: THREE.Object3D;
   rig?: ArticulatedVillainRig;
   parryTimer: number;
   parryWindow: number;
   stunTimer: number;
+  hurtTimer: number;
 }
 
 const CITY_LANDMARKS: {
@@ -236,8 +251,14 @@ export function SpatialLiquidScene({
     focusPct: 25,
     heroHpPct: 100,
     slowMoTimer: 0,
+    hitStopTimer: 0,
     shakeTimer: 0,
     poseStrikeTimer: 0,
+    attackStyle: "hook" as HeroAttackStyle,
+    combatFlash: "none" as "none" | "damage" | "parry" | "finisher" | "symbiote",
+    combatFlashTimer: 0,
+    popups: [] as { id: number; text: string; tone: CombatPopup["tone"]; worldPos: THREE.Vector3; life: number; maxLife: number }[],
+    nextPopupId: 1,
     snapCameraNextFrame: false,
     targetFly: null as THREE.Vector3 | null,
     onTelemetry,
@@ -279,12 +300,23 @@ export function SpatialLiquidScene({
     s.onMissionEvent = onMissionEvent;
 
     if (enteringCampaign) {
-      const startZ = [38, -34, -104, -142, -160, -192, -230, -281][activeMissionIdx] ?? 38;
+      const startCoords: [number, number, number][] = [
+        [0, 20, 38],
+        [-1.8, 7.02, -45.5],
+        [0, 14, -104],
+        [-2.0, 1.52, -149],
+        [-1.8, 7.02, -168.5],
+        [0, 20, -196],
+        [0, 8.5, -230],
+        [-1.8, 7.02, -290.8],
+      ];
+      const sp = startCoords[activeMissionIdx] ?? [0, 20, 38];
       s.pendingResetStage = activeMissionIdx;
-      s.swingState.pos.set(0, activeMissionIdx === 0 || activeMissionIdx === 5 ? 20 : activeMissionIdx === 7 ? 12.5 : 8.5, startZ);
-      s.swingState.vel.set(0, 2, -15);
-      s.swingState.yaw = 0;
-      s.swingState.pitch = -0.04;
+      s.swingState.pos.set(sp[0], sp[1], sp[2]);
+      const groundDuel = activeMissionIdx === 1 || activeMissionIdx === 3 || activeMissionIdx === 4 || activeMissionIdx === 7;
+      s.swingState.vel.set(0, groundDuel ? 0 : 2, groundDuel ? 0 : -15);
+      s.swingState.yaw = groundDuel ? -0.18 : 0;
+      s.swingState.pitch = groundDuel ? 0 : -0.04;
       s.swingState.roll = 0;
       s.swingState.attached = false;
       s.swingState.strikeDashTimer = 0;
@@ -687,12 +719,15 @@ export function SpatialLiquidScene({
         hitCount: 0,
         maxHits,
         radius,
+        baseScale: rig.root.scale.x,
         basePos: new THREE.Vector3(coords[0], coords[1], coords[2]),
+        knockVel: new THREE.Vector3(),
         mesh: rig.root,
         rig,
         parryTimer: 1.6 + id * 0.85,
         parryWindow: 0,
         stunTimer: 0,
+        hurtTimer: 0,
       });
     };
 
@@ -716,11 +751,14 @@ export function SpatialLiquidScene({
         hitCount: 0,
         maxHits: 1,
         radius: 8.5,
+        baseScale: 1,
         basePos: new THREE.Vector3(c[0], c[1], c[2]),
+        knockVel: new THREE.Vector3(),
         mesh: m,
         parryTimer: 99,
         parryWindow: 0,
         stunTimer: 0,
+        hurtTimer: 0,
       });
     });
 
@@ -807,7 +845,7 @@ export function SpatialLiquidScene({
         s.swingState.attached = false;
         s.swingState.glideDeployed = false;
         s.swingState.strikeDashTimer = 0.44;
-        const zStandOff = t.stage === 7 ? 6.4 : t.stage === 4 ? 5.6 : 5.8;
+        const zStandOff = t.stage === 7 ? 5.6 : t.stage === 4 ? 5.4 : 5.2;
         s.swingState.strikeTarget.set(
           t.mesh.position.x - 1.55,
           Math.max(t.mesh.position.y, 1.52),
@@ -816,7 +854,24 @@ export function SpatialLiquidScene({
         const dx = t.mesh.position.x - s.swingState.strikeTarget.x;
         const dz = t.mesh.position.z - s.swingState.strikeTarget.z;
         if (Math.hypot(dx, dz) > 0.5) s.swingState.yaw = Math.atan2(-dx, -dz);
-        s.poseStrikeTimer = 0.36;
+        s.poseStrikeTimer = isFinisher ? 0.48 : 0.36;
+
+        const beatNames: HeroAttackStyle[] = ["jab", "hook", "kick", "slam"];
+        s.attackStyle = isFinisher
+          ? "finisher"
+          : isParryCounter
+            ? "parry"
+            : beatNames[s.comboCount % beatNames.length];
+      }
+
+      // Apply heavy AAA physical knockback & Hit-Stop impact freeze!
+      if (t.isVillain) {
+        const kx = t.mesh.position.x - s.swingState.pos.x;
+        const kz = t.mesh.position.z - s.swingState.pos.z;
+        const kLen = Math.hypot(kx, kz) || 1;
+        const pushForce = isFinisher ? 18 : isParryCounter ? 13 : s.symbioteMode ? 9.5 : 6.8;
+        t.knockVel.set((kx / kLen) * pushForce, 0, (kz / kLen) * pushForce);
+        t.hurtTimer = isFinisher ? 0.38 : 0.26;
       }
 
       t.hitCount = Math.min(t.maxHits, t.hitCount + damage);
@@ -826,11 +881,45 @@ export function SpatialLiquidScene({
         s.heroHpPct = Math.min(100, s.heroHpPct + 16);
         t.stunTimer = 2.6;
         t.parryWindow = 0;
-        s.slowMoTimer = 0.45;
+        s.slowMoTimer = 0.52;
+        s.hitStopTimer = 0.085;
+        s.combatFlash = "parry";
+        s.combatFlashTimer = 0.32;
       } else if (isFinisher) {
-        s.slowMoTimer = 0.32;
+        s.slowMoTimer = 0.42;
+        s.hitStopTimer = 0.11;
+        s.combatFlash = "finisher";
+        s.combatFlashTimer = 0.38;
+      } else {
+        s.hitStopTimer = 0.048;
+        s.combatFlash = s.symbioteMode ? "symbiote" : "none";
+        s.combatFlashTimer = s.symbioteMode ? 0.22 : 0;
       }
-      s.shakeTimer = isFinisher ? 0.32 : 0.16;
+      s.shakeTimer = isFinisher ? 0.34 : isParryCounter ? 0.22 : 0.15;
+
+      const dmgVal = (isFinisher ? 420 : isParryCounter ? 280 : 120 * symbioteBoost) + s.comboCount * 14;
+      const moveLabel = isFinisher
+        ? `ULTIMATE FINISHER · -${dmgVal}`
+        : isParryCounter
+          ? `PARRY COUNTER! · -${dmgVal}`
+          : s.attackStyle === "kick"
+            ? `AIR KICK! · -${dmgVal}`
+            : s.attackStyle === "slam"
+              ? `SYMBIOTE SLAM! · -${dmgVal}`
+              : `${s.symbioteMode ? "VENOM " : ""}STRIKE · -${dmgVal}`;
+      s.popups.push({
+        id: s.nextPopupId++,
+        text: moveLabel,
+        tone: isFinisher ? "gold" : isParryCounter ? "emerald" : s.symbioteMode ? "purple" : "cyan",
+        worldPos: new THREE.Vector3(
+          t.mesh.position.x + (Math.random() - 0.5) * 1.4,
+          t.mesh.position.y + (t.stage === 7 ? 3.8 : 2.5),
+          t.mesh.position.z
+        ),
+        life: 0.95,
+        maxLife: 0.95,
+      });
+      if (s.popups.length > 6) s.popups.shift();
 
       if (t.hitCount >= t.maxHits) {
         t.active = false;
@@ -946,7 +1035,7 @@ export function SpatialLiquidScene({
       const s = stateRef.current;
       if (!s.freeRoam) return;
       const target = e.target as HTMLElement | null;
-      if (target && target.closest("button, a, input, textarea, [data-hud-interactive]")) return;
+      if (target && target.closest("header, button, a, input, textarea, [data-hud-interactive]")) return;
       if (e.button === 2) {
         s.rightMouseSwing = true;
         return;
@@ -1025,12 +1114,24 @@ export function SpatialLiquidScene({
       const elapsed = (now - startTime) * 0.001;
       const s = stateRef.current;
 
+      if (s.hitStopTimer > 0) s.hitStopTimer = Math.max(0, s.hitStopTimer - rawDt);
       if (s.slowMoTimer > 0) s.slowMoTimer = Math.max(0, s.slowMoTimer - rawDt);
       if (s.shakeTimer > 0) s.shakeTimer = Math.max(0, s.shakeTimer - rawDt);
       if (s.poseStrikeTimer > 0) s.poseStrikeTimer = Math.max(0, s.poseStrikeTimer - rawDt);
+      if (s.combatFlashTimer > 0) {
+        s.combatFlashTimer = Math.max(0, s.combatFlashTimer - rawDt);
+        if (s.combatFlashTimer === 0) s.combatFlash = "none";
+      }
+
+      for (let i = s.popups.length - 1; i >= 0; i--) {
+        const p = s.popups[i];
+        p.life -= rawDt;
+        p.worldPos.y += rawDt * 2.2;
+        if (p.life <= 0) s.popups.splice(i, 1);
+      }
 
       const timeScale = s.slowMoTimer > 0 ? 0.28 : 1.0;
-      const dt = rawDt * timeScale;
+      const dt = s.hitStopTimer > 0 ? 0.0001 : rawDt * timeScale;
 
       if (s.theme !== lastAppliedTheme) applyLightingPreset(s.theme);
       if (s.symbioteMode !== s.prevSymbioteMode) {
@@ -1052,7 +1153,10 @@ export function SpatialLiquidScene({
             te.hitCount = 0;
             te.parryWindow = 0;
             te.stunTimer = 0;
-            te.mesh.scale.setScalar(1);
+            te.hurtTimer = 0;
+            te.knockVel.set(0, 0, 0);
+            te.mesh.position.copy(te.basePos);
+            te.mesh.scale.setScalar(te.baseScale);
           }
         }
       }
@@ -1086,14 +1190,50 @@ export function SpatialLiquidScene({
         const rig = te.rig!;
         const dx = s.swingState.pos.x - te.mesh.position.x;
         const dz = s.swingState.pos.z - te.mesh.position.z;
+        const distToHero = Math.hypot(dx, dz);
         te.mesh.rotation.y = Math.atan2(dx, dz);
 
-        if (te.archetype === "goblin" || te.archetype === "electro") {
+        if (te.hurtTimer > 0) te.hurtTimer = Math.max(0, te.hurtTimer - dt);
+
+        // Apply physical knockback impulse sliding clamped to bridge or street deck
+        if (te.knockVel.lengthSq() > 0.04) {
+          te.mesh.position.addScaledVector(te.knockVel, dt);
+          te.knockVel.multiplyScalar(Math.pow(0.08, dt));
+        }
+
+        // Active Stalking AI: ground/bridge villains close distance smoothly until boxing range
+        let isStalking = false;
+        const hoverType = te.archetype === "goblin" || te.archetype === "electro";
+        if (hoverType) {
           te.mesh.position.y = te.basePos.y + Math.sin(elapsed * 2.2 + te.id) * 1.8;
+        } else if (
+          te.stage === s.activeMissionIdx &&
+          te.stunTimer <= 0 &&
+          te.hurtTimer <= 0 &&
+          distToHero > 5.8 &&
+          distToHero < 42 &&
+          Math.abs(s.swingState.pos.y - te.basePos.y) < 4.5
+        ) {
+          const chaseSpeed = te.stage === 7 ? 5.0 : 4.2;
+          te.mesh.position.x += (dx / distToHero) * chaseSpeed * dt;
+          te.mesh.position.z += (dz / distToHero) * chaseSpeed * dt;
+          isStalking = true;
+        }
+
+        // Clamp arena movement onto bridge deck or expressway safely
+        if (Math.abs(te.basePos.y - 7.02) < 0.5) {
+          const bridgeCenterZ = te.stage === 1 ? -52 : te.stage === 4 ? -175 : -295;
+          te.mesh.position.x = THREE.MathUtils.clamp(te.mesh.position.x, -19.5, 19.5);
+          te.mesh.position.z = THREE.MathUtils.clamp(te.mesh.position.z, bridgeCenterZ - 5.6, bridgeCenterZ + 5.6);
+        } else if (!hoverType) {
+          te.mesh.position.x = THREE.MathUtils.clamp(te.mesh.position.x, -20.5, 20.5);
         }
 
         const stunned = te.stunTimer > 0;
-        if (!reducedMotion) animateVillainRig(rig, elapsed, te.id, stunned, dt);
+        const parryWindup = te.parryWindow > 0;
+        if (!reducedMotion) {
+          animateVillainRig(rig, elapsed, te.id, stunned, dt, isStalking, te.hurtTimer > 0, parryWindup);
+        }
 
         if (te.stage === s.activeMissionIdx) {
           if (stunned) {
@@ -1105,7 +1245,7 @@ export function SpatialLiquidScene({
             te.parryTimer -= dt;
             if (te.parryTimer <= 0 && te.parryWindow <= 0) {
               te.parryWindow = 1.35;
-              te.parryTimer = te.stage === 7 ? 2.9 : 4.0;
+              te.parryTimer = te.stage === 7 ? 3.2 : 4.2;
             }
             if (te.parryWindow > 0) {
               te.parryWindow = Math.max(0, te.parryWindow - dt);
@@ -1113,10 +1253,20 @@ export function SpatialLiquidScene({
               rig.telegraphRing.visible = true;
               rig.telegraphRing.scale.setScalar(1 + Math.sin(elapsed * 22) * 0.22);
               rig.rightArm.rotation.x = -1.9;
-              if (te.parryWindow === 0 && s.swingState.pos.distanceTo(te.mesh.position) < 17) {
-                s.heroHpPct = Math.max(20, s.heroHpPct - (te.stage === 7 ? 14 : 10));
+              if (te.parryWindow === 0 && s.swingState.pos.distanceTo(te.mesh.position) < 12) {
+                s.heroHpPct = Math.max(20, s.heroHpPct - (te.stage === 7 ? 12 : 9));
                 s.comboCount = 0;
-                s.shakeTimer = 0.16;
+                s.shakeTimer = 0.22;
+                s.combatFlash = "damage";
+                s.combatFlashTimer = 0.3;
+                s.popups.push({
+                  id: s.nextPopupId++,
+                  text: `HEAVY HIT · -${te.stage === 7 ? 12 : 9}%`,
+                  tone: "rose",
+                  worldPos: new THREE.Vector3(s.swingState.pos.x, s.swingState.pos.y + 2.4, s.swingState.pos.z),
+                  life: 0.85,
+                  maxLife: 0.85,
+                });
               }
             } else {
               rig.telegraphRing.visible = false;
@@ -1185,7 +1335,7 @@ export function SpatialLiquidScene({
                 : hSpeed > 4
                   ? "sprint"
                   : "idle";
-        animateHeroRig(heroRig, mode, elapsed, s.swingState.glideDeployed ? 1 : 0, dt);
+        animateHeroRig(heroRig, mode, elapsed, s.swingState.glideDeployed ? 1 : 0, dt, s.attackStyle);
 
         if (s.swingState.attached) {
           heroRig.rightHandTip.getWorldPosition(_wristWorld);
@@ -1225,12 +1375,22 @@ export function SpatialLiquidScene({
           rightTrailGeo.attributes.position.needsUpdate = true;
         }
 
-        // Insomniac Over-The-Shoulder Action Camera cleanly above deck barriers
-        const camBack = 6.6 + Math.min(hSpeed * 0.14, 7.0);
-        const shoulderOffset = 1.05;
+        // Insomniac Over-The-Shoulder Duel Camera locking smoothly onto active Villain + Hero
+        const lockedVillain = s.campaignActive
+          ? targetEntities.find(
+              (te) =>
+                te.active &&
+                te.isVillain &&
+                te.stage === s.activeMissionIdx &&
+                te.mesh.position.distanceTo(s.swingState.pos) < 22
+            )
+          : undefined;
+        const inCloseDuel = Boolean(lockedVillain && !s.swingState.attached);
+        const camBack = (inCloseDuel ? 5.2 : 6.6) + Math.min(hSpeed * 0.14, 7.0);
+        const shoulderOffset = inCloseDuel ? 1.25 : 1.05;
         _v1.set(
           Math.sin(s.swingState.yaw) * camBack - Math.cos(s.swingState.yaw) * shoulderOffset,
-          3.4 + s.swingState.pitch * 2.5,
+          (inCloseDuel ? 2.75 : 3.4) + s.swingState.pitch * 2.5,
           Math.cos(s.swingState.yaw) * camBack + Math.sin(s.swingState.yaw) * shoulderOffset
         );
         _camDesired.copy(s.swingState.pos).add(_v1);
@@ -1249,6 +1409,10 @@ export function SpatialLiquidScene({
         _lookTarget
           .copy(s.swingState.pos)
           .add(_v2.set(-Math.sin(s.swingState.yaw) * 14, 2.2, -Math.cos(s.swingState.yaw) * 14));
+        if (inCloseDuel && lockedVillain) {
+          _v1.set(lockedVillain.mesh.position.x, lockedVillain.mesh.position.y + 2.2, lockedVillain.mesh.position.z);
+          _lookTarget.lerp(_v1, 0.45);
+        }
         camera.lookAt(_lookTarget);
 
         const targetFov = 58 + Math.min(hSpeed * 0.36, 18);
@@ -1303,11 +1467,16 @@ export function SpatialLiquidScene({
         );
       }
 
-      // Track Directional Shadow Frustum & Localized Cinema Hero/Arena Bounce Lights
+      // Track Directional Shadow Frustum & GTA-6 Warm Streetlamp Arena Bounce Light
       sunLight.target.position.set(camera.position.x, 0, camera.position.z - 60);
       sunLight.position.copy(sunLight.target.position).addScaledVector(sunVec, 150);
       heroKeyLight.position.set(s.swingState.pos.x - 4, s.swingState.pos.y + 6, s.swingState.pos.z + 6);
-      arenaBounceLight.position.set(camera.position.x + 6, Math.max(8, camera.position.y - 2), camera.position.z - 28);
+      arenaBounceLight.position.set(
+        s.swingState.pos.x + 6,
+        Math.max(7.5, s.swingState.pos.y + 4.5),
+        s.swingState.pos.z - 6
+      );
+      arenaBounceLight.intensity = s.freeRoam ? 7.5 : 4.2;
 
       if (beamTimer > 0) {
         beamTimer = Math.max(0, beamTimer - rawDt);
@@ -1397,6 +1566,21 @@ export function SpatialLiquidScene({
               };
             });
 
+        const combatPopups: CombatPopup[] = s.popups
+          .map((p) => {
+            _v1.copy(p.worldPos).project(camera);
+            if (_v1.z >= 1 || _v1.z <= -1) return null;
+            return {
+              id: p.id,
+              text: p.text,
+              tone: p.tone,
+              xPct: (_v1.x * 0.5 + 0.5) * 100,
+              yPct: (-_v1.y * 0.5 + 0.5) * 100,
+              alpha: Math.min(1, p.life / (p.maxLife * 0.45)),
+            };
+          })
+          .filter((x): x is CombatPopup => x !== null);
+
         s.onTelemetry?.({
           speedKmh: activeSpeedKmh,
           altitudeM: Math.round(s.swingState.pos.y * 3.0),
@@ -1406,6 +1590,8 @@ export function SpatialLiquidScene({
           focusPct: s.focusPct,
           heroHpPct: s.heroHpPct,
           waypoints,
+          combatPopups,
+          combatFlash: s.combatFlash,
         });
       }
 

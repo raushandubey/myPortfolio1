@@ -3,6 +3,8 @@ import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { CityGlbPack } from "./glbAssets";
 import { createTacticalSuitPBR } from "./pbrMaterials";
 
+export type HeroAttackStyle = "jab" | "hook" | "kick" | "slam" | "parry" | "finisher";
+
 export interface ArticulatedHeroRig {
   root: THREE.Group;
   hips: THREE.Group;
@@ -27,6 +29,7 @@ export interface ArticulatedHeroRig {
     rightArmBone?: THREE.Object3D;
     leftArmBone?: THREE.Object3D;
     spineBone?: THREE.Object3D;
+    rightLegBone?: THREE.Object3D;
     tendrils: THREE.Group[];
     eyeWhiteMat: THREE.MeshStandardMaterial;
     emblemMat: THREE.MeshStandardMaterial;
@@ -51,6 +54,16 @@ export interface ArticulatedVillainRig {
   coreMat: THREE.MeshStandardMaterial;
   fallbackGroup: THREE.Group;
   glbMixer?: THREE.AnimationMixer;
+  glbActions?: {
+    idle?: THREE.AnimationAction;
+    run?: THREE.AnimationAction;
+    current: "idle" | "run";
+  };
+  glbBones?: {
+    spine?: THREE.Object3D;
+    rightArm?: THREE.Object3D;
+    leftArm?: THREE.Object3D;
+  };
   glbTentacles?: THREE.Group[];
 }
 
@@ -478,6 +491,7 @@ export function attachRealHeroGlb(rig: ArticulatedHeroRig, pack: CityGlbPack): v
   const rightArmBone = findBone(model, "RightArm");
   const leftArmBone = findBone(model, "LeftArm");
   const spineBone = findBone(model, "Spine");
+  const rightLegBone = findBone(model, "RightUpLeg");
 
   const mixer = new THREE.AnimationMixer(model);
   const actions: Record<string, THREE.AnimationAction> = {};
@@ -500,6 +514,7 @@ export function attachRealHeroGlb(rig: ArticulatedHeroRig, pack: CityGlbPack): v
     rightArmBone,
     leftArmBone,
     spineBone,
+    rightLegBone,
     tendrils,
     eyeWhiteMat,
     emblemMat,
@@ -509,14 +524,15 @@ export function attachRealHeroGlb(rig: ArticulatedHeroRig, pack: CityGlbPack): v
 }
 
 /**
- * Updates motion-captured AnimationMixer & dynamic combat/web-swing IK offsets cleanly without GC.
+ * Updates motion-captured AnimationMixer & 4-beat AAA martial arts combat/swing/parry bone choreography.
  */
 export function animateHeroRig(
   rig: ArticulatedHeroRig,
   mode: "swing" | "glide" | "strike" | "sprint" | "idle",
   phase: number,
   wingDeploy: number,
-  dt = 0.016
+  dt = 0.016,
+  attackStyle: HeroAttackStyle = "hook"
 ): void {
   const s = Math.sin(phase * 11);
 
@@ -532,14 +548,16 @@ export function animateHeroRig(
     if (targetClip !== gs.currentClip && gs.actions[targetClip]) {
       const prev = gs.actions[gs.currentClip];
       const next = gs.actions[targetClip];
-      next.reset().setEffectiveTimeScale(mode === "strike" ? 1.45 : 1.0).setEffectiveWeight(1).play();
-      if (prev) prev.crossFadeTo(next, 0.18, true);
+      next.enabled = true;
+      next.paused = false;
+      next.reset().setEffectiveTimeScale(mode === "strike" ? 1.55 : 1.0).setEffectiveWeight(1).fadeIn(0.14).play();
+      if (prev && prev !== next) prev.fadeOut(0.14);
       gs.currentClip = targetClip;
     }
 
     gs.mixer.update(dt);
 
-    // Expressive Spider-Man bone overlays layered after mocap evaluation
+    // Expressive Spider-Man 4-beat combat combos, guard stance & web-swing IK overlays
     if (mode === "swing" && gs.rightArmBone && gs.leftArmBone) {
       gs.rightArmBone.rotation.x -= 1.65;
       gs.leftArmBone.rotation.x += 0.45;
@@ -547,8 +565,39 @@ export function animateHeroRig(
       gs.spineBone.rotation.x += 0.55;
       gs.rightArmBone.rotation.z -= 0.7;
       gs.leftArmBone.rotation.z += 0.7;
-    } else if (mode === "strike" && gs.rightArmBone) {
-      gs.rightArmBone.rotation.x -= 1.15;
+    } else if (mode === "strike" && gs.rightArmBone && gs.leftArmBone && gs.spineBone) {
+      if (attackStyle === "jab") {
+        gs.leftArmBone.rotation.x -= 1.55;
+        gs.spineBone.rotation.y -= 0.45;
+        gs.spineBone.rotation.x += 0.25;
+      } else if (attackStyle === "kick" && gs.rightLegBone) {
+        gs.rightLegBone.rotation.x -= 1.45;
+        gs.rightLegBone.rotation.z -= 0.35;
+        gs.spineBone.rotation.x -= 0.25;
+        gs.leftArmBone.rotation.z -= 0.75;
+        gs.rightArmBone.rotation.z += 0.75;
+      } else if (attackStyle === "slam" || attackStyle === "finisher") {
+        gs.rightArmBone.rotation.x -= 1.85;
+        gs.leftArmBone.rotation.x -= 1.85;
+        gs.spineBone.rotation.x += 0.48;
+      } else if (attackStyle === "parry") {
+        gs.rightArmBone.rotation.x -= 1.15;
+        gs.leftArmBone.rotation.x -= 1.15;
+        gs.rightArmBone.rotation.z -= 0.55;
+        gs.leftArmBone.rotation.z += 0.55;
+      } else {
+        gs.rightArmBone.rotation.x -= 1.5;
+        gs.rightArmBone.rotation.z += 0.35;
+        gs.spineBone.rotation.y += 0.52;
+        gs.spineBone.rotation.x += 0.28;
+      }
+    } else if (mode === "idle" && gs.rightArmBone && gs.leftArmBone && gs.spineBone) {
+      // Athletic ready fighting guard (elbows tucked forward instead of stiff standing)
+      gs.spineBone.rotation.x += 0.12;
+      gs.rightArmBone.rotation.x -= 0.55;
+      gs.leftArmBone.rotation.x -= 0.48;
+      gs.rightArmBone.rotation.z += 0.16;
+      gs.leftArmBone.rotation.z -= 0.16;
     }
 
     gs.tendrils.forEach((t, idx) => {
@@ -882,31 +931,92 @@ export function attachRealVillainGlb(
   }
 
   const mixer = new THREE.AnimationMixer(model);
-  const clipName = isVenom ? "idle" : archetype === "enforcer" || archetype === "kraven" ? "Run" : "Idle";
-  const clip =
-    srcGltf.animations.find((a) => a.name.toLowerCase() === clipName.toLowerCase()) || srcGltf.animations[0];
-  if (clip) {
-    const action = mixer.clipAction(clip);
-    action.setEffectiveTimeScale(isVenom ? 0.9 : 0.85).play();
+  const idleClip =
+    srcGltf.animations.find((a) => a.name.toLowerCase() === "idle") || srcGltf.animations[0];
+  const runClip =
+    srcGltf.animations.find((a) => a.name.toLowerCase() === "run") ||
+    srcGltf.animations.find((a) => a.name.toLowerCase() === "walk") ||
+    idleClip;
+
+  const idleAction = idleClip ? mixer.clipAction(idleClip) : undefined;
+  const runAction = runClip ? mixer.clipAction(runClip) : undefined;
+  const startClip = archetype === "enforcer" || archetype === "kraven" ? "run" : "idle";
+  if (idleAction) {
+    idleAction.enabled = true;
+    idleAction.setEffectiveWeight(startClip === "idle" ? 1 : 0).setEffectiveTimeScale(isVenom ? 0.92 : 0.85).play();
   }
+  if (runAction && runAction !== idleAction) {
+    runAction.enabled = true;
+    runAction.setEffectiveWeight(startClip === "run" ? 1 : 0).setEffectiveTimeScale(0.9).play();
+  }
+  mixer.update(0.05);
 
   rig.fallbackGroup.visible = false;
   rig.root.add(model);
   rig.glbMixer = mixer;
+  rig.glbActions = {
+    idle: idleAction,
+    run: runAction,
+    current: startClip,
+  };
+  rig.glbBones = {
+    spine: findBone(model, "Spine"),
+    rightArm: findBone(model, "RightArm"),
+    leftArm: findBone(model, "LeftArm"),
+  };
 }
 
 /**
- * Animates rigged Villain GLBs + tendrils + aura rings smoothly every frame.
+ * Animates rigged Villain GLBs: switches smoothly between Run/Idle stalking, combat guard, impact stagger & Parry!
  */
 export function animateVillainRig(
   rig: ArticulatedVillainRig,
   elapsed: number,
   phaseOffset: number,
   stunned: boolean,
-  dt = 0.016
+  dt = 0.016,
+  isMoving = false,
+  isHurting = false,
+  isParryWindup = false
 ): void {
+  if (rig.glbActions) {
+    const desired: "idle" | "run" = stunned || !isMoving ? "idle" : "run";
+    if (desired !== rig.glbActions.current) {
+      const next = rig.glbActions[desired];
+      const prev = rig.glbActions[rig.glbActions.current];
+      if (next) {
+        next.enabled = true;
+        next.paused = false;
+        next.reset().setEffectiveTimeScale(desired === "run" ? 0.92 : 0.85).setEffectiveWeight(1).fadeIn(0.18).play();
+        if (prev && prev !== next) prev.fadeOut(0.18);
+        rig.glbActions.current = desired;
+      }
+    }
+  }
   if (rig.glbMixer) {
     rig.glbMixer.update(stunned ? dt * 0.25 : dt);
+  }
+  if (rig.glbBones) {
+    const breathe = Math.sin(elapsed * 3.2 + phaseOffset) * 0.08;
+    if (isHurting && rig.glbBones.spine) {
+      rig.glbBones.spine.rotation.x -= 0.48;
+    } else if (stunned && rig.glbBones.spine) {
+      rig.glbBones.spine.rotation.x += 0.35;
+    } else if (rig.glbBones.spine) {
+      rig.glbBones.spine.rotation.x += 0.14; // Menacing forward brawler crouch!
+    }
+    if (rig.glbBones.rightArm && rig.glbBones.leftArm) {
+      if (isParryWindup) {
+        rig.glbBones.rightArm.rotation.x -= 1.65;
+        rig.glbBones.leftArm.rotation.x -= 1.45;
+      } else if (!isMoving) {
+        // Active fighting guard pose — raised brawler arms & fists forward
+        rig.glbBones.rightArm.rotation.x -= 0.85 + breathe;
+        rig.glbBones.leftArm.rotation.x -= 0.72 - breathe;
+        rig.glbBones.rightArm.rotation.z += 0.28;
+        rig.glbBones.leftArm.rotation.z -= 0.28;
+      }
+    }
   }
   const speed = stunned ? 1.5 : 4.6;
   const tendrils = rig.glbTentacles || rig.tentacles;

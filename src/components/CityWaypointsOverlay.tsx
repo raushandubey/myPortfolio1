@@ -1,7 +1,7 @@
 "use client";
 
 import { Coffee, Compass, Crosshair, Crown, Flame, MapPin, Navigation, ShieldAlert, Store, Wind, Zap } from "lucide-react";
-import type { ProjectedWaypoint } from "./SpatialLiquidScene";
+import type { CombatPopup, ProjectedWaypoint } from "./SpatialLiquidScene";
 import type { VoiceTrackKey } from "@/data/portfolioData";
 
 interface CityWaypointsOverlayProps {
@@ -14,6 +14,8 @@ interface CityWaypointsOverlayProps {
   focusPct?: number;
   speedKmh: number;
   waypoints: ProjectedWaypoint[];
+  combatPopups?: CombatPopup[];
+  combatFlash?: "none" | "damage" | "parry" | "finisher" | "symbiote";
   onLandAtDistrict: (sectionId: string, trackKey: VoiceTrackKey) => void;
   onFirePulse?: () => void;
   onParry?: () => void;
@@ -60,6 +62,8 @@ export function CityWaypointsOverlay({
   focusPct = 25,
   speedKmh,
   waypoints,
+  combatPopups = [],
+  combatFlash = "none",
   onLandAtDistrict,
   onFirePulse,
   onParry,
@@ -76,18 +80,53 @@ export function CityWaypointsOverlay({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
-      {/* AAA High-Speed Slipstream Vignette */}
-      {highSpeed && (
+      {/* AAA High-Speed Slipstream & Hit-Stop Combat Adrenaline Vignette */}
+      {(highSpeed || combatFlash !== "none") && (
         <div
           aria-hidden="true"
-          className="absolute inset-0 transition-opacity duration-300"
+          className="absolute inset-0 transition-opacity duration-200"
           style={{
-            background: swinging
-              ? "radial-gradient(ellipse at center, transparent 52%, rgba(56, 189, 248, 0.16) 86%, rgba(255, 255, 255, 0.25) 100%)"
-              : "radial-gradient(ellipse at center, transparent 56%, rgba(0, 216, 255, 0.12) 90%)",
+            background:
+              combatFlash === "damage"
+                ? "radial-gradient(ellipse at center, transparent 48%, rgba(244, 63, 94, 0.34) 88%, rgba(225, 29, 72, 0.55) 100%)"
+                : combatFlash === "parry"
+                  ? "radial-gradient(ellipse at center, transparent 52%, rgba(16, 185, 129, 0.28) 88%, rgba(56, 189, 248, 0.42) 100%)"
+                  : combatFlash === "finisher"
+                    ? "radial-gradient(ellipse at center, transparent 48%, rgba(245, 158, 11, 0.32) 86%, rgba(251, 191, 36, 0.52) 100%)"
+                    : combatFlash === "symbiote"
+                      ? "radial-gradient(ellipse at center, transparent 52%, rgba(168, 85, 247, 0.25) 88%, rgba(192, 132, 252, 0.38) 100%)"
+                      : swinging
+                        ? "radial-gradient(ellipse at center, transparent 52%, rgba(56, 189, 248, 0.16) 86%, rgba(255, 255, 255, 0.25) 100%)"
+                        : "radial-gradient(ellipse at center, transparent 56%, rgba(0, 216, 255, 0.12) 90%)",
           }}
         />
       )}
+
+      {/* Projected 3D AAA Combat Damage & Parry Counter Popups */}
+      {combatPopups.map((cp) => (
+        <div
+          key={cp.id}
+          aria-hidden="true"
+          style={{
+            left: `${cp.xPct.toFixed(1)}%`,
+            top: `${cp.yPct.toFixed(1)}%`,
+            opacity: cp.alpha,
+          }}
+          className={`font-mono-tech pointer-events-none fixed -translate-x-1/2 -translate-y-1/2 rounded border px-2 py-0.5 text-[11px] font-black tracking-wider uppercase shadow-lg backdrop-blur-sm ${
+            cp.tone === "gold"
+              ? "border-amber-300 bg-amber-950/90 text-amber-200 shadow-[0_0_20px_rgba(245,158,11,0.75)]"
+              : cp.tone === "emerald"
+                ? "border-emerald-300 bg-emerald-950/90 text-emerald-200 shadow-[0_0_20px_rgba(16,185,129,0.75)]"
+                : cp.tone === "purple"
+                  ? "border-purple-300 bg-purple-950/90 text-purple-200 shadow-[0_0_20px_rgba(168,85,247,0.75)]"
+                  : cp.tone === "rose"
+                    ? "border-rose-300 bg-rose-950/90 text-rose-200 shadow-[0_0_20px_rgba(244,63,94,0.75)]"
+                    : "border-cyan-300 bg-slate-950/90 text-cyan-200 shadow-[0_0_16px_rgba(0,216,255,0.6)]"
+          }`}
+        >
+          {cp.text}
+        </div>
+      ))}
 
       {/* Projected 3D Rooftop District Pins & Live Villain Combat Lock-Ons */}
       {waypoints

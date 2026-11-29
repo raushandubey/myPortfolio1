@@ -96,6 +96,8 @@ export default function FounderQuestPage() {
     focusPct: 25,
     heroHpPct: 100,
     waypoints: [] as ProjectedWaypoint[],
+    combatPopups: [],
+    combatFlash: "none",
   });
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -694,6 +696,8 @@ export default function FounderQuestPage() {
         focusPct={telemetry.focusPct}
         speedKmh={telemetry.speedKmh}
         waypoints={telemetry.waypoints}
+        combatPopups={telemetry.combatPopups}
+        combatFlash={telemetry.combatFlash}
         onLandAtDistrict={handleFastTravel}
         onFirePulse={firePulse}
         onParry={fireParry}
